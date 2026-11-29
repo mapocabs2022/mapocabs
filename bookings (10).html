@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<!--
+  mapocabs Bookings Dashboard
+  Version: 3.2 (adds Mapocash and Drivers)
+  - PIN is checked by your Google Apps Script (it is not stored in this file)
+  - Add booking (auto Booking ID), Complete trip (actual record) and Create bill (customer bill) are separate
+  - "Test connection" and "Sheet check" help find any problem
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>mapocabs — Bookings Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Work+Sans:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{ --asphalt:#1C1B1A; --soft:#2A2825; --amber:#FFD23F; --amber-deep:#E8B800; --paper:#F7F4EE; --muted:#8A8377;
+         --green:#1F5F4A; --line:rgba(247,244,238,0.14); --danger:#C4553D; }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--asphalt); color:var(--paper); font-family:'Work Sans',sans-serif; min-height:100vh;}
+  h1,h2{font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.02em; font-weight:700;}
+  a{color:var(--amber);}
+  #pinGate{min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;}
+  .pin-box{background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:32px; max-width:400px; width:100%; text-align:center;}
+  .pin-box h1{font-size:24px; margin-bottom:6px;} .pin-box p{color:var(--muted); font-size:13px; margin-bottom:18px;}
+  .pin-box input{width:100%; background:var(--asphalt); border:1px solid var(--line); color:var(--paper); padding:12px; border-radius:6px;
+                 font-family:'Space Mono'; font-size:16px; text-align:center; outline:none; margin-bottom:14px;}
+  .pin-box input:focus{border-color:var(--amber);}
+  .pin-box button{width:100%; background:var(--amber); color:var(--asphalt); border:none; border-radius:6px; padding:12px;
+                  font-family:'Barlow Condensed'; font-weight:700; font-size:16px; cursor:pointer;}
+  .pin-error{color:var(--danger); font-size:12.5px; margin-top:12px; font-family:'Space Mono'; line-height:1.55; text-align:left;}
+
+  #dashboard{display:none; padding:28px 20px 80px;}
+  .wrap{max-width:1000px; margin:0 auto;}
+  .dash-header{display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;}
+  .dash-header h1{font-size:30px;}
+  .dash-actions{display:flex; gap:8px; flex-wrap:wrap;}
+  .btn{background:transparent; border:1px solid var(--line); color:var(--paper); padding:9px 15px; border-radius:6px; font-family:'Work Sans';
+       font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-block;}
+  .btn:hover{border-color:var(--amber);}
+  .btn-amber{background:var(--amber); color:var(--asphalt); border-color:var(--amber);} .btn-amber:hover{background:var(--amber-deep);}
+
+  .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:20px;}
+  @media (max-width:640px){ .stats{grid-template-columns:1fr 1fr;} }
+  .stat{background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:13px; text-align:center;}
+  .stat b{display:block; font-family:'Barlow Condensed'; font-size:26px;} .stat span{font-family:'Space Mono'; font-size:10.5px; color:var(--muted); text-transform:uppercase;}
+  .stat.new b{color:var(--amber);} .stat.done b{color:#58b894;}
+
+  .tabs{display:flex; gap:8px; margin-bottom:16px;}
+  .tab-btn{background:var(--soft); border:1px solid var(--line); color:var(--paper); padding:10px 18px; border-radius:7px;
+           font-family:'Barlow Condensed'; font-weight:600; font-size:15px; cursor:pointer; text-transform:uppercase;}
+  .tab-btn.active{background:var(--amber); color:var(--asphalt); border-color:var(--amber);}
+  .filter-row{display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap;}
+  .chip{background:var(--soft); border:1px solid var(--line); color:var(--muted); padding:7px 14px; border-radius:20px; font-family:'Space Mono'; font-size:12px; cursor:pointer;}
+  .chip.active{background:var(--paper); color:var(--asphalt); border-color:var(--paper);}
+
+  .card{background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:12px;}
+  .top{display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; align-items:flex-start;}
+  .name{font-family:'Barlow Condensed'; font-weight:600; font-size:20px;}
+  .bid{font-family:'Space Mono'; font-size:11.5px; color:var(--amber); margin-top:2px;}
+  .date{font-family:'Space Mono'; font-size:11px; color:var(--muted); margin-top:2px;}
+  select{background:var(--asphalt); border:1px solid var(--line); color:var(--paper); padding:7px 10px; border-radius:6px; font-family:'Space Mono'; font-size:12px; cursor:pointer;}
+  .badge-done{background:rgba(31,95,74,.25); color:#58b894; font-family:'Space Mono'; font-size:11px; padding:6px 12px; border-radius:20px;}
+  .details{margin-top:12px; display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; font-size:13.5px;}
+  .details label{display:block; font-family:'Space Mono'; font-size:10px; color:var(--muted); letter-spacing:.05em; margin-bottom:3px;}
+  .msgline{margin-top:10px; font-size:13px; color:#D8D2C4; border-top:1px solid var(--line); padding-top:10px;}
+  .actions{margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;}
+  .actions a,.actions button{text-decoration:none; padding:8px 14px; border-radius:6px; font-size:12.5px; font-weight:600; cursor:pointer; border:none; font-family:'Work Sans';}
+  .a-call{background:var(--green); color:var(--paper);} .a-wa{background:var(--asphalt); border:1px solid var(--line) !important; color:var(--paper);}
+  .a-done{background:var(--amber); color:var(--asphalt);} .a-bill{background:#25D366; color:#0b2a17;}
+  .sec{grid-column:1/-1; font-family:'Space Mono'; font-size:10px; color:var(--amber); letter-spacing:.08em; border-top:1px solid var(--line); padding-top:8px;}
+  .modal .hint{color:var(--muted); font-size:12px; margin-top:6px; line-height:1.5;}
+  .mcin{width:100%; background:var(--asphalt); border:1px solid var(--line); color:var(--paper); padding:10px; border-radius:6px; font-family:'Work Sans'; font-size:14px; outline:none;}
+  table.tx{width:100%; border-collapse:collapse; font-size:12px;} table.tx td,table.tx th{padding:6px 4px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top;} table.tx th{font-family:'Space Mono'; font-size:10px; color:var(--muted);}
+  .pos{color:#58b894;} .neg{color:#f0a898;}
+  .stars{color:var(--amber); font-size:15px;}
+  .empty,.loading{color:var(--muted); font-family:'Space Mono'; font-size:13px; padding:30px 0; text-align:center;}
+  .error{color:#f0a898; font-family:'Space Mono'; font-size:13px; padding:16px; background:rgba(196,85,61,.1); border-radius:8px; margin-bottom:16px; line-height:1.55;}
+  .warn{background:rgba(255,210,63,.08); border:1px solid var(--amber); border-radius:10px; padding:16px 18px; margin-bottom:14px; font-size:13.5px; line-height:1.55;}
+
+  .overlay{position:fixed; inset:0; background:rgba(10,9,8,.78); z-index:50; display:none; align-items:center; justify-content:center; padding:18px;}
+  .overlay.open{display:flex;}
+  .modal{background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:24px; max-width:460px; width:100%; max-height:92vh; overflow:auto;}
+  .modal h2{font-size:22px; margin-bottom:4px;} .modal .sub{color:var(--muted); font-size:12.5px; margin-bottom:14px;}
+  .modal label{display:block; font-family:'Space Mono'; font-size:10.5px; color:var(--muted); letter-spacing:.05em; margin:12px 0 5px;}
+  .modal input,.modal select{width:100%; background:var(--asphalt); border:1px solid var(--line); color:var(--paper); padding:11px; border-radius:6px; font-family:'Work Sans'; font-size:14px; outline:none;}
+  .modal input:focus{border-color:var(--amber);}
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+  .total-line{display:flex; justify-content:space-between; margin-top:16px; padding:11px 13px; background:rgba(255,210,63,.1); border:1px solid var(--amber); border-radius:8px; font-family:'Barlow Condensed'; font-weight:700; font-size:20px;}
+  .mbtns{display:flex; gap:8px; margin-top:16px;}
+  pre.diag{background:var(--asphalt); border:1px solid var(--line); border-radius:8px; padding:12px; font-family:'Space Mono',monospace; font-size:11.5px; line-height:1.55; white-space:pre-wrap; word-break:break-word; max-height:55vh; overflow:auto; color:#d8d2c4;}
+  .toast{position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:var(--green); color:#fff; padding:12px 20px; border-radius:8px; font-size:13.5px; z-index:60; display:none;}
+</style>
+</head>
+<body>
+
+<div id="pinGate">
+  <div class="pin-box">
+    <h1>mapocabs</h1>
+    <p>Enter your dashboard PIN</p>
+    <input id="pinInput" type="password" autocomplete="off" placeholder="PIN">
+    <button onclick="unlock()">Unlock</button>
+    <div style="margin-top:12px;"><a href="#" onclick="testConnection(); return false;" style="color:var(--muted); font-size:12px;">Test connection</a></div>
+    <div class="pin-error" id="pinError"></div>
+  </div>
+</div>
+
+<div id="dashboard"><div class="wrap">
+  <div class="dash-header">
+    <h1>Bookings Dashboard</h1>
+    <div class="dash-actions">
+      <button class="btn btn-amber" onclick="openAdd()">+ Add booking</button>
+      <button class="btn" onclick="loadData()">↻ Refresh</button>
+      <a class="btn" href="admin.html">Trip Manager</a>
+      <a class="btn" href="crm.html">CRM</a>
+      <button class="btn" onclick="showDiag()">Sheet check</button>
+      <button class="btn" onclick="lock()">Lock</button>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="tabs">
+    <button class="tab-btn active" id="tabEnq" onclick="setTab('enquiries')">Bookings</button>
+    <button class="tab-btn" id="tabFb" onclick="setTab('feedback')">Feedback</button>
+    <button class="tab-btn" id="tabMc" onclick="setTab('mapocash')">Mapocash</button>
+    <button class="tab-btn" id="tabDr" onclick="setTab('drivers')">Drivers</button>
+  </div>
+  <div class="filter-row" id="filterRow"></div>
+  <div id="content"></div>
+</div></div>
+
+<div class="overlay" id="addModal"><div class="modal">
+  <h2>Add booking</h2>
+  <div class="sub">The Booking ID is created automatically when you save.</div>
+  <div class="two">
+    <div><label>CUSTOMER NAME *</label><input id="aName"></div>
+    <div><label>PHONE (10 digits) *</label><input id="aPhone" inputmode="numeric"></div>
+    <div><label>BOOKING SOURCE</label><select id="aSource"><option>Phone call</option><option>WhatsApp</option><option>Walk-in</option><option>Referral</option><option>Repeat customer</option><option>Other</option></select></div>
+    <div><label>TRIP TYPE</label><select id="aType"><option>One-way</option><option>Round trip</option><option>Airport transfer</option><option>Local package</option><option>Short ride</option></select></div>
+    <div><label>PICKUP *</label><input id="aPickup"></div>
+    <div><label>DROP</label><input id="aDrop"></div>
+    <div><label>TRAVEL DATE</label><input id="aDate" type="date"></div>
+    <div><label>TRAVEL TIME</label><input id="aTime" type="time"></div>
+    <div><label>RETURN DATE</label><input id="aReturn" type="date"></div>
+    <div><label>VEHICLE</label><input id="aCar"></div>
+    <div><label>DRIVER</label><input id="aDriver"></div>
+    <div><label>VENDOR</label><input id="aVendor"></div>
+  </div>
+  <label>BOOKING FARE (₹) *</label><input id="aFare" type="number" min="0">
+  <label>NOTES</label><input id="aNotes">
+  <div class="two"><div><label>CUSTOMER OFFER (ONE only)</label><select id="aOffer"><option value="None">No offer</option><option value="Instant Discount">Instant discount</option><option value="Mapocash Rewards">Mapocash Rewards</option></select></div>
+  <div><label>REDEEM MAPOCASH (₹)</label><input id="aRedeem" type="number" min="0" onfocus="walletHint()"></div></div>
+  <div class="hint" id="aHint">Redeeming Mapocash is only with Mapocash Rewards. Booking fare = fare only, without toll or parking.</div>
+  <div class="mbtns"><button class="btn btn-amber" id="aSave" onclick="saveAdd()">Save booking</button><button class="btn" onclick="closeM('addModal')">Cancel</button></div>
+</div></div>
+
+<div class="overlay" id="doneModal"><div class="modal">
+  <h2>Complete trip</h2>
+  <div class="sub" id="doneSub"></div>
+  <div class="hint" style="margin:0 0 4px">This is your real trip record. It does not create or change any customer bill.</div>
+  <label>ACTUAL TRIP FARE (₹) — money you actually got for the trip</label>
+  <input id="mFare" type="number" min="0" oninput="calcTotal()">
+  <div class="two">
+    <div><label>EXTRA KM/HOURS INCOME (₹)</label><input id="mExtra" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>TOLL (₹)</label><input id="mToll" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>PARKING (₹)</label><input id="mParking" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>DRIVER ALLOWANCE (₹)</label><input id="mDA" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>CNG / FUEL (₹)</label><input id="mFuel" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>VENDOR PAYOUT (₹)</label><input id="mVP" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>OTHER EXPENSES (₹)</label><input id="mOther" type="number" min="0" oninput="calcTotal()"></div>
+    <div><label>PAYMENT MODE</label><select id="mPay"><option>Cash</option><option>UPI</option><option>Card</option><option>Bank transfer</option><option>Other</option></select></div>
+    <div><label>DRIVER</label><input id="mDriver"></div>
+    <div><label>VENDOR</label><input id="mVendor"></div>
+  </div>
+  <label>ELIGIBLE AMOUNT COLLECTED (₹) — cash/UPI/card/bank for the fare only. Leave out toll, parking and Mapocash.</label>
+  <input id="mCollected" type="number" min="0">
+  <label>PAYMENT STATUS</label>
+  <select id="mPayStatus"><option>Paid</option><option>Unpaid</option><option>Partial</option></select>
+  <label>NOTES</label><input id="mNotes">
+  <div class="total-line"><span>ACTUAL PROFIT</span><span id="mTotal">₹0</span></div>
+  <div class="hint" id="mCost"></div>
+  <div class="mbtns"><button class="btn btn-amber" id="mSave" onclick="saveComplete()">Save trip</button><button class="btn" onclick="closeM('doneModal')">Cancel</button></div>
+</div></div>
+
+<div class="overlay" id="billModal"><div class="modal">
+  <h2>Customer bill</h2>
+  <div class="sub" id="billSub"></div>
+  <label>BILL REQUIRED?</label>
+  <select id="bReq" onchange="document.getElementById('bFields').style.display = this.value === 'Yes' ? 'block' : 'none'"><option>Yes</option><option>No</option></select>
+  <div id="bFields">
+    <label>BILL AMOUNT (₹) — what the customer's bill will show</label>
+    <input id="bAmt" type="number" min="0">
+    <label>BILL DATE</label><input id="bDate" type="date">
+  </div>
+  <div class="hint" id="bNote"></div>
+  <div class="mbtns"><button class="btn btn-amber" id="bSave" onclick="saveBill()">Save bill</button><button class="btn" onclick="closeM('billModal')">Cancel</button></div>
+</div></div>
+
+<div class="overlay" id="offerModal"><div class="modal">
+  <h2>Customer offer</h2>
+  <div class="sub" id="oSub"></div>
+  <label>OFFER — customer chooses ONE</label>
+  <select id="oOffer" onchange="calcOffer()"><option value="None">No offer</option><option value="Instant Discount">Instant discount</option><option value="Mapocash Rewards">Mapocash Rewards</option></select>
+  <label>ELIGIBLE FARE (₹) — fare only, without toll/parking</label>
+  <input id="oFare" type="number" min="0" oninput="calcOffer()">
+  <label>REDEEM MAPOCASH (₹)</label>
+  <input id="oRedeem" type="number" min="0" oninput="calcOffer()">
+  <div class="total-line"><span>CUSTOMER PAYS</span><span id="oPay">₹0</span></div>
+  <div class="hint" id="oNote"></div>
+  <div class="mbtns"><button class="btn btn-amber" id="oSave" onclick="saveOffer()">Save offer</button><button class="btn" onclick="closeM('offerModal')">Cancel</button></div>
+</div></div>
+<div class="overlay" id="walletModal"><div class="modal" style="max-width:680px" id="walletBody"></div></div>
+
+<div class="overlay" id="driverModal"><div class="modal">
+  <h2 id="dfTitle">Driver</h2>
+  <div class="sub">The driver logs in on driver.html with the Driver ID (or mobile) and this PIN. Use a different PIN from your admin PIN.</div>
+  <label>NAME</label><input id="dfName">
+  <div class="two"><div><label>MOBILE (10 digits)</label><input id="dfPhone" inputmode="numeric"></div><div><label>MONTHLY SALARY (₹)</label><input id="dfSalary" type="number" min="0"></div>
+  <div><label>DRIVER PIN (4–8 digits)</label><input id="dfPin" inputmode="numeric" placeholder="leave empty to keep"></div><div><label>STATUS</label><select id="dfActive"><option>Yes</option><option>No</option></select></div></div>
+  <div class="mbtns"><button class="btn btn-amber" id="dfSave" onclick="saveDriverForm()">Save driver</button><button class="btn" onclick="closeM('driverModal')">Cancel</button></div>
+</div></div>
+<div class="overlay" id="dstModal"><div class="modal" style="max-width:720px" id="dstBody"></div></div>
+
+<div class="overlay" id="diagModal"><div class="modal">
+  <h2>Sheet check</h2>
+  <div class="sub">What the dashboard sees in your Enquiries tab. If bookings are missing, copy this and send it to your developer.</div>
+  <pre class="diag" id="diagText">Loading…</pre>
+  <div class="mbtns"><button class="btn btn-amber" onclick="copyDiag()">Copy</button><button class="btn" onclick="closeDiag()">Close</button></div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= EDIT HERE ================= */
+// Your Google Apps Script link (the one ending in /exec) — same as in index.html and bill.html
+const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwnp-IN9hm5Pqz9xyT3xbye1dK9aJefzlC4FJafbn-Ka_laI3mX-3jS4enqFMrS3L5BiA/exec";
+// Your website address (used in the bill link you send to customers)
+const SITE_URL = "https://mapocabs.com";
+/* ============================================= */
+
+/* ---------- Talking to Google: normal request first, automatic fallback, clear error messages ---------- */
+function linkTail(){ return "…" + WEBHOOK_URL.slice(-10); }
+function jsonp(params){
+  return new Promise((resolve, reject) => {
+    const cb = "mc_cb_" + Date.now() + "_" + Math.floor(Math.random() * 1e6);
+    const s = document.createElement("script");
+    const finish = () => { clearTimeout(timer); delete window[cb]; s.remove(); };
+    const timer = setTimeout(() => { finish(); reject(new Error("timeout")); }, 12000);
+    window[cb] = d => { finish(); resolve(d); };
+    s.onerror = () => { finish(); reject(new Error("blocked")); };
+    s.onload = () => { if(window[cb]){ finish(); reject(new Error("not-a-script")); } };   // loaded but never called back
+    s.src = WEBHOOK_URL + "?" + new URLSearchParams(Object.assign({}, params, { callback: cb })).toString();
+    document.head.appendChild(s);
+  });
+}
+async function api(params, method){
+  try{
+    const res = (method === "GET")
+      ? await fetch(WEBHOOK_URL + "?" + new URLSearchParams(params).toString())
+      : await fetch(WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(params) });
+    const text = await res.text();
+    try{ return JSON.parse(text); }
+    catch(e){ const er = new Error("notjson"); er.kind = "notjson"; throw er; }
+  } catch(e){
+    if(e.kind === "notjson") throw e;           // Google answered with a web page: the fallback can't help
+    console.log("Normal request failed, trying fallback:", e);
+  }
+  try{ return await jsonp(params); }
+  catch(e){ const er = new Error("unreachable"); er.kind = "unreachable"; throw er; }
+}
+let backendOk = false;
+async function ensureBackend(){          // harmless check BEFORE sending anything, so an old script is never hit by mistake
+  if(backendOk) return;
+  const j = await api({ action: "ping" }, "GET");
+  if(!j || !(j.version >= 3.2)){ const er = new Error("oldscript"); er.kind = "oldscript"; throw er; }
+  backendOk = true;
+}
+function explain(e){
+  if(e.kind === "notjson") return "Google replied with a web page instead of data (link ends " + linkTail() + "). Either this is not the link of the deployment you just updated, or 'Who has access' is not set to 'Anyone'. Open the link in a private window: if it asks you to sign in, change access to Anyone.";
+  if(e.kind === "oldscript") return "Connected to Google, but this link still runs the OLD script (link ends " + linkTail() + "). In Apps Script paste the new code, then Deploy → Manage deployments → pencil → New version → Deploy.";
+  return "Couldn't connect to Google (link ends " + linkTail() + "). Check that this link matches your latest deployment, that 'Who has access' is 'Anyone', and your internet.";
+}
+
+let PIN = "";
+let activeTab = "enquiries", activeFilter = "all";
+let store = { enquiries: [], feedback: [], meta: null };
+let editing = null;
+
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function money(n){ return "₹" + Number(n || 0).toLocaleString("en-IN"); }
+function fmtDT(iso){
+  if(!iso) return "";
+  const d = new Date(iso); if(isNaN(d)) return iso;
+  return d.toLocaleString("en-IN", {day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"});
+}
+function fmtD(s){ if(!s) return ""; const d = new Date(s + "T00:00:00"); return isNaN(d) ? s : d.toLocaleDateString("en-IN", {day:"2-digit", month:"short", year:"numeric"}); }
+function fmtT(t){ const m = /^(\d{1,2}):(\d{2})/.exec(t || ""); if(!m) return t || ""; let h = +m[1]; const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return h + ":" + m[2] + " " + ap; }
+function toast(t){ const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; setTimeout(() => el.style.display = "none", 3500); }
+function waNumber(p){ const d = String(p || "").replace(/\D/g, ""); return d.length === 10 ? "91" + d : d; }
+
+/* ---------- PIN ---------- */
+async function unlock(){
+  const pin = document.getElementById("pinInput").value;
+  const err = document.getElementById("pinError");
+  if(!pin){ err.textContent = "Enter your PIN."; return; }
+  err.style.color = ""; err.textContent = "Checking…";
+  const ok = await fetchList(pin);
+  if(ok){
+    PIN = pin;
+    try{ sessionStorage.setItem("mc_pin", pin); }catch(e){}
+    document.getElementById("pinGate").style.display = "none";
+    document.getElementById("dashboard").style.display = "block";
+    render();
+  }
+}
+function lock(){ try{ sessionStorage.removeItem("mc_pin"); }catch(e){} location.reload(); }
+document.getElementById("pinInput").addEventListener("keyup", e => { if(e.key === "Enter") unlock(); });
+
+async function fetchList(pin){
+  const err = document.getElementById("pinError");
+  err.style.color = "";
+  try{
+    await ensureBackend();
+    const json = await api({ action: "list", key: pin });          // PIN travels in the request body, not the web address
+    if(json.status === "unauthorized"){ err.textContent = "Incorrect PIN."; return false; }
+    if(json.status !== "ok"){ err.textContent = "Unexpected reply from Google. Re-deploy the latest script as a New version."; return false; }
+    store = { enquiries: json.enquiries || [], feedback: json.feedback || [], meta: json.meta || null, mc: json.mc || null };
+    err.textContent = "";
+    return true;
+  } catch(e){ err.textContent = explain(e); return false; }
+}
+async function testConnection(){
+  const out = document.getElementById("pinError");
+  out.style.color = "#d8d2c4"; out.textContent = "Testing…";
+  try{ await ensureBackend(); out.textContent = "✓ Connected to your Google script (new version). You can enter your PIN now."; out.style.color = "#58b894"; }
+  catch(e){ out.style.color = ""; out.textContent = explain(e); }
+}
+async function loadData(){
+  document.getElementById("content").innerHTML = `<div class="loading">Loading…</div>`;
+  const ok = await fetchList(PIN);
+  if(!ok){ document.getElementById("content").innerHTML = `<div class="error">Couldn't refresh. ${esc(document.getElementById("pinError").textContent)}</div>`; return; }
+  render();
+}
+(async function autoUnlock(){
+  let p = ""; try{ p = sessionStorage.getItem("mc_pin") || ""; }catch(e){}
+  if(p){ document.getElementById("pinInput").value = p; unlock(); }
+})();
+
+/* ---------- views ---------- */
+function setTab(t){ activeTab = t; activeFilter = "all"; document.getElementById("tabEnq").classList.toggle("active", t === "enquiries"); document.getElementById("tabFb").classList.toggle("active", t === "feedback"); document.getElementById("tabMc").classList.toggle("active", t === "mapocash"); document.getElementById("tabDr").classList.toggle("active", t === "drivers"); render(); }
+function setFilter(f){ activeFilter = f; render(); }
+
+function renderStats(){
+  const e = store.enquiries;
+  const c = s => e.filter(x => (x.status || "New") === s).length;
+  const rev = e.filter(x => x.billStatus === "Generated").reduce((a, x) => a + (parseFloat(x.billAmount) || 0), 0);
+  document.getElementById("stats").innerHTML =
+    `<div class="stat new"><b>${c("New")}</b><span>New</span></div>
+     <div class="stat"><b>${c("Confirmed")}</b><span>Confirmed</span></div>
+     <div class="stat done"><b>${c("Completed")}</b><span>Completed</span></div>
+     <div class="stat"><b>${money(rev)}</b><span>Billed</span></div>`;
+}
+function renderFilters(){
+  const row = document.getElementById("filterRow");
+  if(activeTab !== "enquiries"){ row.innerHTML = ""; return; }
+  row.innerHTML = ["all","New","Confirmed","Completed","Cancelled"].map(s => `<button class="chip ${activeFilter === s ? "active" : ""}" onclick="setFilter('${s}')">${s === "all" ? "All" : s}</button>`).join("");
+}
+function stars(n){ n = parseInt(n) || 0; return "★".repeat(n) + "☆".repeat(Math.max(0, 5 - n)); }
+
+function render(){
+  renderStats(); renderFilters();
+  const box = document.getElementById("content");
+  if(activeTab === "mapocash"){ renderMc(box); return; }
+  if(activeTab === "drivers"){ renderDrivers(box); return; }
+  if(activeTab === "feedback"){
+    const list = store.feedback.slice().reverse();
+    box.innerHTML = list.length ? list.map(f => `
+      <div class="card"><div class="top"><div><div class="name">${esc(f.name)}</div><div class="date">${esc(fmtDT(f.date))}</div></div><div class="stars">${stars(f.rating)}</div></div>
+      ${f.phone ? `<div class="details"><div><label>PHONE</label>${esc(f.phone)}</div></div>` : ""}
+      ${f.comment ? `<div class="msgline">${esc(f.comment)}</div>` : ""}</div>`).join("") : `<div class="empty">No feedback yet.</div>`;
+    return;
+  }
+  let list = store.enquiries.slice().reverse();
+  if(activeFilter !== "all") list = list.filter(x => (x.status || "New") === activeFilter);
+  const m = store.meta;
+  if(!store.enquiries.length && m && m.rowsInSheet > 0){
+    box.innerHTML = `<div class="warn"><b>Your sheet has ${m.rowsInSheet} row(s), but none could be read as bookings.</b><br>The column headings in your Enquiries tab don't match what the dashboard expects. Tap <b>Sheet check</b> (top right), then copy the result and send it to your developer — it shows exactly which columns were found.</div>`;
+    return;
+  }
+  if(!list.length){ box.innerHTML = `<div class="empty">Nothing here yet.</div>`; return; }
+  box.innerHTML = list.map(cardHtml).join("");
+}
+
+function cardHtml(e){
+  const done = e.status === "Completed";
+  const key = e.bookingId || ("row" + e.row);
+  const when = e.travelDate ? `${fmtD(e.travelDate)}${e.travelTime ? ", " + fmtT(e.travelTime) : ""}` : "";
+  const pickup = [e.pickupCity, e.pickupAddress].filter(Boolean).join(" — ");
+  const statusUi = done
+    ? `<span class="badge-done">✓ Completed${e.invoiceNo && e.billStatus === "Generated" ? " · " + esc(e.invoiceNo) : ""}</span>`
+    : `<select onchange="changeStatus('${esc(key)}', this.value)">${["New","Confirmed","Cancelled"].map(s => `<option ${s === (e.status || "New") ? "selected" : ""}>${s}</option>`).join("")}</select>`;
+  return `
+  <div class="card">
+    <div class="top">
+      <div><div class="name">${esc(e.name || "—")}</div>
+        ${e.bookingId ? `<div class="bid">${esc(e.bookingId)}</div>` : `<div class="bid" style="color:var(--muted)">older booking (gets an ID when you complete the trip)</div>`}
+        <div class="date">Booked ${esc(fmtDT(e.date))}</div></div>
+      ${statusUi}
+    </div>
+    <div class="details">
+      <div><label>PHONE</label>${esc(e.phone || "—")}</div>
+      <div><label>TRIP</label>${esc(e.trip || "—")}</div>
+      ${pickup ? `<div><label>PICKUP</label>${esc(pickup)}</div>` : ""}
+      ${e.drop ? `<div><label>DROP</label>${esc(e.drop)}</div>` : ""}
+      ${e.tripType ? `<div><label>TYPE</label>${esc(e.tripType)}${e.estKm ? " · ~" + esc(e.estKm) + " km" : ""}</div>` : ""}
+      ${when ? `<div><label>TRAVEL</label>${esc(when)}</div>` : ""}
+      ${e.returnDate ? `<div><label>RETURN</label>${esc(fmtD(e.returnDate))}</div>` : ""}
+      <div><label>CAR</label>${esc(e.car || "—")}</div>
+      <div><label>${done ? "BOOKING FARE" : "PRICE"}</label>${e.price ? money(e.price) : "—"}${e.fareType ? ` <span style="color:var(--muted);font-size:11px">(${esc(e.fareType)})</span>` : ""}</div>
+      ${e.coupon ? `<div><label>COUPON</label>${esc(e.coupon)}</div>` : ""}
+      ${e.bookingSource ? `<div><label>SOURCE</label>${esc(e.bookingSource)}</div>` : ""}
+      ${e.driver ? `<div><label>DRIVER</label>${esc(e.driver)}</div>` : ""}${e.vendor ? `<div><label>VENDOR</label>${esc(e.vendor)}</div>` : ""}
+      ${e.offerChoice && e.offerChoice !== "None" ? `<div><label>OFFER</label>${esc(e.offerChoice)}${e.offerChoice === "Instant Discount" ? " · −" + money(e.offerDiscount) : (parseFloat(e.mcRedeemed) ? " · Mapocash used " + money(e.mcRedeemed) : "")}</div>` : ""}
+      ${done ? `<div class="sec">ACTUAL TRIP RECORD</div>
+        <div><label>ACTUAL FARE</label><b>${money(e.finalFare)}</b> · ${esc(e.paymentMode || "")}${e.paymentStatus ? " · " + esc(e.paymentStatus) : ""}</div>
+        ${e.actualCost !== "" ? `<div><label>ACTUAL COST</label>${money(e.actualCost)}</div><div><label>PROFIT</label><b>${money(e.actualProfit)}</b></div>` : ""}
+        <div class="sec">CUSTOMER BILL</div>
+        <div><label>BILL</label>${e.billStatus === "Generated" ? `<b>${money(e.billAmount)}</b> · ${esc(e.invoiceNo)}${e.billDate ? " · " + esc(fmtD(e.billDate)) : ""}` : (e.billStatus === "Not required" ? "Not required" : "Not created yet")}</div>
+        ${e.eligibleCollected !== "" || parseFloat(e.mcRedeemed) ? `<div><label>PAYMENT SPLIT</label>Mapocash ${money(e.mcRedeemed)} + cash/UPI/card ${money(e.eligibleCollected)}</div>` : ""}
+        ${e.offerChoice === "Mapocash Rewards" ? `<div><label>CASHBACK</label>${e.cashbackStatus === "Credited" ? "Credited " + money(e.cashbackAmount) : (e.cashbackStatus || "Not credited yet")}</div>` : ""}` : ""}
+    </div>
+    ${e.message ? `<div class="msgline">${esc(e.message)}</div>` : ""}
+    <div class="actions">
+      ${e.phone ? `<a class="a-call" href="tel:${esc(e.phone)}">Call</a><a class="a-wa" href="https://wa.me/${esc(waNumber(e.phone))}" target="_blank" rel="noopener">WhatsApp</a>` : ""}
+      ${e.status !== "Cancelled" ? `<button class="a-done" onclick="openComplete('${esc(key)}')">${done ? "Edit trip record" : "Complete trip"}</button>` : ""}
+      ${done ? `<button class="a-wa" onclick="openBill('${esc(key)}')">${e.billStatus === "Generated" ? "Edit bill" : "Create bill"}</button>` : ""}
+      ${!done && e.status !== "Cancelled" ? `<button class="a-wa" onclick="openOffer('${esc(key)}')">Offer / Mapocash</button>` : ""}
+      ${done && e.offerChoice === "Mapocash Rewards" && !e.cashbackStatus ? `<button class="a-bill" onclick="creditCb('${esc(key)}')">Credit Mapocash</button>` : ""}
+      ${done && e.billStatus === "Generated" ? `<button class="a-bill" onclick="sendBill('${esc(key)}')">Send bill link on WhatsApp</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function find(key){ return store.enquiries.find(e => (e.bookingId || ("row" + e.row)) === key); }
+
+/* ---------- actions ---------- */
+async function post(body){
+  await fetch(WEBHOOK_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...body, key: PIN }) });
+}
+async function changeStatus(key, status){
+  const e = find(key); if(!e) return;
+  e.status = status;
+  await post({ action: "updateStatus", bookingId: e.bookingId, row: e.row, status });
+  toast("Status saved: " + status);
+  renderStats();
+}
+
+async function call(body){
+  await ensureBackend();
+  const j = await api({ ...body, key: PIN });
+  if(!j || j.status !== "ok") throw new Error((j && j.message) || (j && j.status) || "failed");
+  return j;
+}
+function closeM(id){ document.getElementById(id).classList.remove("open"); editing = null; }
+const $ = id => document.getElementById(id);
+const v = id => $(id).value.trim();
+const val = id => parseFloat($(id).value) || 0;
+let addRef = "";
+
+/* ---- Add booking ---- */
+function openAdd(){
+  ["aName","aPhone","aPickup","aDrop","aDate","aTime","aReturn","aCar","aDriver","aVendor","aFare","aNotes"].forEach(i => $(i).value = "");
+  $("aOffer").value = "None"; $("aRedeem").value = ""; $("aHint").textContent = "Redeeming Mapocash is only with Mapocash Rewards. Booking fare = fare only, without toll or parking.";
+  addRef = "r" + Date.now() + Math.random().toString(36).slice(2, 8);     // stops a double-tap saving twice
+  $("addModal").classList.add("open");
+}
+async function saveAdd(){
+  if(!v("aName")){ alert("Enter the customer name."); return; }
+  if(v("aPhone").replace(/\D/g, "").length < 10){ alert("Enter a 10-digit phone number."); return; }
+  if(!v("aPickup")){ alert("Enter the pickup place."); return; }
+  if(val("aFare") <= 0){ alert("Enter the booking fare."); return; }
+  const btn = $("aSave"); btn.disabled = true; btn.textContent = "Saving…";
+  try{
+    const j = await call({ action: "addBooking", clientRef: addRef, name: v("aName"), phone: v("aPhone"), bookingSource: v("aSource"),
+      tripType: v("aType"), pickupCity: v("aPickup"), drop: v("aDrop"), travelDate: v("aDate"), travelTime: v("aTime"), returnDate: v("aReturn"),
+      car: v("aCar"), driver: v("aDriver"), vendor: v("aVendor"), price: val("aFare"), eligibleFare: val("aFare"), tripNotes: v("aNotes"), offer: $("aOffer").value, redeem: $("aOffer").value === "Mapocash Rewards" ? val("aRedeem") : 0 });
+    closeM("addModal"); await fetchList(PIN); render();
+    toast("Booking saved · " + j.bookingId);
+  } catch(e){ alert("Could not save: " + e.message + (e.kind ? "\n" + explain(e) : "")); }
+  btn.disabled = false; btn.textContent = "Save booking";
+}
+
+/* ---- Complete trip (actual record only) ---- */
+function openComplete(key){
+  const e = find(key); if(!e) return; editing = e;
+  $("doneSub").textContent = `${e.name} · ${e.trip || ""}${e.bookingId ? " · " + e.bookingId : ""}`;
+  const done = e.status === "Completed";
+  $("mFare").value = (done ? e.finalFare : e.price) || "";
+  $("mExtra").value = e.extraCharges || ""; $("mToll").value = e.toll || ""; $("mParking").value = e.parking || "";
+  $("mDA").value = e.driverAllowance || ""; $("mFuel").value = e.fuelExpense || ""; $("mVP").value = e.vendorPayout || "";
+  $("mOther").value = e.otherExpenses || ""; $("mDriver").value = e.driver || ""; $("mVendor").value = e.vendor || "";
+  $("mPay").value = e.paymentMode || "Cash";
+  const ef = parseFloat(e.eligibleFare) || 0;
+  $("mCollected").value = e.eligibleCollected || (ef ? ef - (parseFloat(e.offerDiscount) || 0) - (parseFloat(e.mcRedeemed) || 0) : (e.price || "")); $("mPayStatus").value = e.paymentStatus || "Paid"; $("mNotes").value = e.tripNotes || "";
+  calcTotal();
+  $("doneModal").classList.add("open");
+}
+function calcTotal(){
+  const rev = val("mFare") + val("mExtra"), cost = val("mToll") + val("mParking") + val("mDA") + val("mFuel") + val("mVP") + val("mOther");
+  $("mTotal").textContent = money(rev - cost);
+  $("mCost").textContent = "Income " + money(rev) + " − expenses " + money(cost);
+}
+async function saveComplete(){
+  if(!editing) return;
+  if(val("mFare") <= 0){ alert("Please enter the actual trip fare."); return; }
+  const ed = editing, btn = $("mSave"); btn.disabled = true; btn.textContent = "Saving…";
+  try{
+    await call({ action: "completeTrip", bookingId: ed.bookingId, row: ed.row, finalFare: val("mFare"), extraCharges: val("mExtra"),
+      toll: val("mToll"), parking: val("mParking"), driverAllowance: val("mDA"), fuelExpense: val("mFuel"), vendorPayout: val("mVP"),
+      otherExpenses: val("mOther"), driver: v("mDriver"), vendor: v("mVendor"), paymentMode: $("mPay").value,
+      paymentStatus: $("mPayStatus").value, tripNotes: v("mNotes"), eligibleCollected: val("mCollected") });
+    closeM("doneModal"); await fetchList(PIN); render(); toast("Trip recorded ✓");
+  } catch(e){ alert("Could not save: " + e.message); }
+  btn.disabled = false; btn.textContent = "Save trip";
+}
+
+/* ---- Customer bill (never touches the trip record) ---- */
+function openBill(key){
+  const e = find(key); if(!e) return; editing = e;
+  $("billSub").textContent = `${e.name} · ${e.bookingId || ""}`;
+  const has = e.billStatus === "Generated";
+  $("bReq").value = e.billStatus === "Not required" ? "No" : "Yes";
+  $("bFields").style.display = $("bReq").value === "Yes" ? "block" : "none";
+  $("bAmt").value = has ? e.billAmount : "";
+  $("bDate").value = e.billDate || new Date().toLocaleDateString("en-CA");
+  $("bNote").textContent = "Actual trip fare stays " + money(e.finalFare) + " whatever you enter here.";
+  $("billModal").classList.add("open");
+}
+async function saveBill(){
+  if(!editing) return;
+  const ed = editing, req = $("bReq").value;
+  if(req === "Yes" && val("bAmt") <= 0){ alert("Enter the bill amount."); return; }
+  const btn = $("bSave"); btn.disabled = true; btn.textContent = "Saving…";
+  try{
+    await call({ action: "saveBill", bookingId: ed.bookingId, row: ed.row, billRequired: req, billAmount: val("bAmt"), billDate: v("bDate") });
+    closeM("billModal"); await fetchList(PIN); render(); toast(req === "Yes" ? "Bill saved ✓" : "Marked: no bill needed");
+  } catch(e){ alert("Could not save: " + e.message); }
+  btn.disabled = false; btn.textContent = "Save bill";
+}
+
+/* ---------- Mapocash ---------- */
+let walletBal = 0, mcTimer = null, adjRef = "";
+async function walletHint(){
+  const m = v("aPhone").replace(/\D/g, "").slice(-10); if(m.length < 10) return;
+  try{ const j = await call({ action: "mcWallet", mobile: m }); const mx = Math.floor(val("aFare") * (store.mc ? store.mc.maxRedeemPct : 25) / 100);
+    $("aHint").textContent = "Mapocash available ₹" + j.balance + (val("aFare") ? " · max for this booking ₹" + mx : ""); }catch(e){}
+}
+async function openOffer(key){
+  const e = find(key); if(!e) return; editing = e; walletBal = 0;
+  $("oSub").textContent = `${e.name} · ${e.bookingId || ""}`;
+  $("oOffer").value = e.offerChoice || "None"; $("oFare").value = e.eligibleFare || e.price || ""; $("oRedeem").value = parseFloat(e.mcRedeemed) || "";
+  $("offerModal").classList.add("open"); calcOffer();
+  try{ const j = await call({ action: "mcWallet", mobile: e.phone }); walletBal = j.balance; }catch(x){}
+  calcOffer();
+}
+function calcOffer(){
+  const s = store.mc || { discountPct: 10, maxRedeemPct: 25 }, f = val("oFare"), off = $("oOffer").value;
+  const disc = off === "Instant Discount" ? Math.round(f * s.discountPct) / 100 : 0;
+  const r = off === "Mapocash Rewards" ? val("oRedeem") : 0, mx = Math.floor(f * s.maxRedeemPct / 100);
+  const avail = walletBal + (editing ? (parseFloat(editing.mcRedeemed) || 0) : 0);
+  $("oPay").textContent = money(f - disc - r);
+  $("oNote").textContent = off === "Instant Discount" ? `Discount ${money(disc)} (${s.discountPct}%). No Mapocash is earned on this booking.`
+    : off === "Mapocash Rewards" ? `Mapocash available ${money(avail)} · max for this booking ${money(mx)}. Cashback is earned after the trip is completed and paid.` : "";
+}
+async function saveOffer(){
+  if(!editing) return; const ed = editing, off = $("oOffer").value;
+  const btn = $("oSave"); btn.disabled = true; btn.textContent = "Saving…";
+  try{
+    await call({ action: "setOffer", bookingId: ed.bookingId, row: ed.row, offer: off, eligibleFare: val("oFare"), redeem: off === "Mapocash Rewards" ? val("oRedeem") : 0 });
+    closeM("offerModal"); await fetchList(PIN); render(); toast("Offer saved ✓");
+  } catch(e){ alert("Could not save: " + e.message); }
+  btn.disabled = false; btn.textContent = "Save offer";
+}
+async function creditCb(key){
+  const e = find(key); if(!e) return;
+  if(!confirm("Credit Mapocash for " + (e.name || "this customer") + "? This can only be done once for this booking.")) return;
+  try{ const j = await call({ action: "creditCashback", bookingId: e.bookingId, row: e.row }); await fetchList(PIN); render(); toast("Mapocash credited: ₹" + j.amount); }
+  catch(x){ alert("Not credited: " + x.message); }
+}
+function renderMc(box){
+  const s = store.mc || { discountPct: 10, earnPct: 20, maxRedeemPct: 25 };
+  box.innerHTML = `<div class="card"><div class="name">Mapocash rules</div>
+    <div class="details"><div><label>INSTANT DISCOUNT %</label><input class="mcin" id="sD" type="number" min="0" max="100" value="${s.discountPct}"></div>
+    <div><label>MAPOCASH EARNING %</label><input class="mcin" id="sE" type="number" min="0" max="100" value="${s.earnPct}"></div>
+    <div><label>MAX REDEMPTION %</label><input class="mcin" id="sM" type="number" min="0" max="100" value="${s.maxRedeemPct}"></div></div>
+    <div class="actions"><button class="a-done" onclick="saveMcSettings()">Save rules</button></div>
+    <div class="msgline">Customers pick ONE offer per booking. Cashback is credited only after the trip is completed and payment is Paid, on cash/UPI/card/bank money only. No withdrawal and no transfer between customers.</div></div>
+    <div class="card"><div class="name">Customers &amp; wallets</div>
+    <div style="margin-top:10px"><input class="mcin" id="mcQ" placeholder="Search name or mobile number" oninput="clearTimeout(mcTimer); mcTimer = setTimeout(mcSearchNow, 350)"></div>
+    <div id="mcList" class="loading">Loading…</div></div>`;
+  mcSearchNow();
+}
+async function saveMcSettings(){
+  try{ const j = await call({ action: "mcSaveSettings", discountPct: $("sD").value, earnPct: $("sE").value, maxRedeemPct: $("sM").value }); store.mc = j.settings; toast("Mapocash rules saved ✓"); }
+  catch(e){ alert("Not saved: " + e.message); }
+}
+async function mcSearchNow(){
+  const q = $("mcQ") ? $("mcQ").value : "", box = $("mcList"); if(!box) return;
+  try{
+    const j = await call({ action: "mcSearch", q });
+    box.className = "";
+    box.innerHTML = j.customers.length ? j.customers.map(c => `<div class="top" style="padding:10px 0; border-top:1px solid var(--line); margin-top:8px; align-items:center">
+      <div><div class="name" style="font-size:17px">${esc(c.name || "—")}</div><div class="date">${esc(c.mobile)}${c.customerId ? " · " + esc(c.customerId) : ""}</div></div>
+      <div style="text-align:right"><b style="font-family:'Barlow Condensed'; font-size:22px; color:var(--amber)">${money(c.balance)}</b><div class="date">earned ${money(c.earned)} · used ${money(c.redeemed)}</div></div>
+      <button class="btn" onclick="openWallet('${esc(c.mobile)}')">Open wallet</button></div>`).join("") : `<div class="empty">No customers found.</div>`;
+  } catch(e){ box.className = "error"; box.textContent = "Couldn't load customers: " + e.message; }
+}
+async function openWallet(mobile){
+  $("walletModal").classList.add("open"); $("walletBody").innerHTML = `<div class="loading">Loading…</div>`;
+  if(!adjRef) adjRef = "a" + Date.now() + Math.random().toString(36).slice(2, 8);
+  try{
+    const j = await call({ action: "mcWallet", mobile });
+    const rows = j.transactions.map(t => `<tr><td>${esc(fmtDT(t.date))}</td><td>${esc(t.type)}${t.reversed ? " <i>(reversed)</i>" : ""}</td>
+      <td class="${t.amount >= 0 ? "pos" : "neg"}">${t.amount >= 0 ? "+" : "−"}${money(Math.abs(t.amount))}</td><td>${esc(t.bookingId || "—")}</td><td>${esc(t.desc)}<br><span style="color:var(--muted)">${esc(t.id)}</span></td>
+      <td>${t.type !== "Reversal" && !t.reversed ? `<button class="btn" style="padding:4px 8px; font-size:11px" onclick="reverseMc('${esc(t.id)}','${esc(mobile)}')">Reverse</button>` : ""}</td></tr>`).join("");
+    $("walletBody").innerHTML = `<h2>${esc(j.name || "Customer")} — Mapocash</h2><div class="sub">${esc(j.mobile)}${j.customerId ? " · " + esc(j.customerId) : ""}</div>
+      <div class="two" style="margin-bottom:8px"><div class="stat"><b>${money(j.balance)}</b><span>Balance</span></div><div class="stat"><b>${money(j.earned)}</b><span>Cashback earned</span></div></div>
+      <div class="stat" style="margin-bottom:12px"><b>${money(j.redeemed)}</b><span>Total redeemed</span></div>
+      <label>MANUAL ADJUSTMENT (₹) — minus sign deducts</label><input id="adjAmt" type="number">
+      <label>REASON (required)</label><input id="adjWhy">
+      <div class="mbtns"><button class="btn btn-amber" onclick="adjustMc('${esc(mobile)}')">Post adjustment</button><button class="btn" onclick="closeM('walletModal')">Close</button></div>
+      <h2 style="font-size:18px; margin-top:18px">Transaction history</h2>
+      ${rows ? `<div style="overflow-x:auto"><table class="tx"><tr><th>DATE</th><th>TYPE</th><th>AMOUNT</th><th>BOOKING</th><th>DETAILS</th><th></th></tr>${rows}</table></div>` : `<div class="empty">No transactions yet.</div>`}`;
+  } catch(e){ $("walletBody").innerHTML = `<div class="error">${esc(e.message)}</div><div class="mbtns"><button class="btn" onclick="closeM('walletModal')">Close</button></div>`; }
+}
+async function adjustMc(mobile){
+  if(!val("adjAmt")){ alert("Enter an amount."); return; } if(v("adjWhy").length < 3){ alert("Enter the reason."); return; }
+  try{ await call({ action: "mcAdjust", mobile, amount: val("adjAmt"), description: v("adjWhy"), clientRef: adjRef }); adjRef = ""; toast("Adjustment posted ✓"); await openWallet(mobile); mcSearchNow(); }
+  catch(e){ alert("Not posted: " + e.message); }
+}
+async function reverseMc(txnId, mobile){
+  const why = prompt("Reason for reversing " + txnId + "?"); if(!why) return;
+  try{ await call({ action: "mcReverse", mobile, txnId, reason: why }); toast("Reversed ✓"); await openWallet(mobile); mcSearchNow(); }
+  catch(e){ alert("Not reversed: " + e.message); }
+}
+
+/* ---------- Drivers: salary & incentives ---------- */
+let dv = null, dfEditing = "", dstRef = "";
+const statusColor = st => st === "Approved" ? "#58b894" : st === "Rejected" ? "#f0a898" : "var(--amber)";
+async function renderDrivers(box){
+  box.innerHTML = `<div class="loading">Loading drivers…</div>`;
+  try{ dv = await call({ action: "dvOverview" }); }catch(e){ box.innerHTML = `<div class="error">${esc(e.message)}</div>`; return; }
+  const pend = dv.pending.map(e => `<div class="card"><div class="top"><div><div class="name">${esc(e.driverName)}</div><div class="date">${esc(fmtD(e.date))} · ${esc(e.source)}</div></div><b style="font-family:'Space Mono'; color:var(--amber); font-size:18px">${money(e.requested)} asked</b></div>
+    <div class="details"><div><label>RIDE</label>${esc(e.route || e.category)}</div>${e.tripType ? `<div><label>TYPE</label>${esc(e.tripType)}</div>` : ""}${e.km ? `<div><label>KM</label>${esc(e.km)}</div>` : ""}</div>
+    ${e.notes ? `<div class="msgline">${esc(e.notes)}</div>` : ""}
+    <div class="two"><div><label>APPROVED AMOUNT (₹)</label><input class="mcin" id="ap_${esc(e.id)}" type="number" min="0" value="${e.requested}"></div><div><label>NOTE (optional)</label><input class="mcin" id="an_${esc(e.id)}"></div></div>
+    <div class="actions"><button class="a-done" onclick="reviewDv('${esc(e.id)}','approve')">Approve</button><button class="btn" onclick="reviewDv('${esc(e.id)}','reject')">Reject</button></div></div>`).join("");
+  const drs = dv.drivers.map(d => `<div class="top" style="padding:10px 0; border-top:1px solid var(--line); margin-top:8px; align-items:center">
+    <div><div class="name" style="font-size:17px">${esc(d.name)}${d.active ? "" : " (inactive)"}</div><div class="date">${esc(d.id)} · ${esc(d.phone)} · salary ${money(d.salary)}${d.pending ? " · <span style='color:var(--amber)'>" + d.pending + " pending</span>" : ""}</div></div>
+    <div style="text-align:right"><b style="font-family:'Barlow Condensed'; font-size:22px; color:var(--amber)">${money(d.balance)}</b><div class="date">payable</div></div>
+    <div class="actions" style="margin:0"><button class="btn" onclick="openStatement('${esc(d.id)}')">Statement</button><button class="btn" onclick="openDriverForm('${esc(d.id)}')">Edit</button></div></div>`).join("") || `<div class="empty">No drivers yet. Tap “Add driver”.</div>`;
+  const rts = dv.routes.map((r, i) => `<tr><td>${esc(r.route)}</td><td>${esc(r.tripType)}</td><td><input class="mcin" id="ri${i}" type="number" min="0" value="${r.incentive}" style="width:90px"></td>
+    <td><select class="mcin" id="ra${i}" style="width:80px"><option${r.active ? " selected" : ""}>Yes</option><option${r.active ? "" : " selected"}>No</option></select></td><td><button class="btn" onclick="saveRoute(${i})">Save</button></td></tr>`).join("");
+  box.innerHTML = `<div class="card"><div class="name">Waiting for your approval (${dv.pending.length})</div><div class="msgline">Nothing a driver enters counts toward their pay until you approve it here.</div></div>${pend}
+    <div class="card"><div class="top"><div class="name">Drivers</div><button class="btn btn-amber" onclick="openDriverForm('')">+ Add driver</button></div>${drs}<div class="msgline">Drivers use <b>driver.html</b> to add their daily earnings.</div></div>
+    <div class="card"><div class="name">Fixed-route incentives</div><div class="msgline">Drivers can only pick routes with an amount above ₹0. They cannot change the amount.</div>
+    <div style="overflow-x:auto"><table class="tx"><tr><th>ROUTE</th><th>TYPE</th><th>INCENTIVE ₹</th><th>ACTIVE</th><th></th></tr>${rts}
+    <tr><td><input class="mcin" id="rnR" placeholder="Vapi → Bharuch"></td><td><select class="mcin" id="rnT"><option>One-way</option><option>Round trip</option><option>Local</option></select></td><td><input class="mcin" id="rnI" type="number" min="0" style="width:90px"></td><td></td><td><button class="btn btn-amber" onclick="addRoute()">Add</button></td></tr></table></div></div>`;
+}
+async function reviewDv(id, decision){
+  let note = $("an_" + id) ? $("an_" + id).value.trim() : "";
+  if(decision === "reject" && note.length < 3){ note = prompt("Reason for rejecting (the driver will see it)?") || ""; if(note.length < 3) return; }
+  try{ await call({ action: "dvReview", entryId: id, decision, approvedAmount: $("ap_" + id) ? $("ap_" + id).value : "", note }); toast(decision === "approve" ? "Approved ✓" : "Rejected"); render(); }
+  catch(e){ alert("Not saved: " + e.message); }
+}
+function openDriverForm(id){
+  dfEditing = id; const d = id ? dv.drivers.find(x => x.id === id) : null;
+  $("dfTitle").textContent = d ? "Edit driver" : "Add driver";
+  $("dfName").value = d ? d.name : ""; $("dfPhone").value = d ? d.phone : ""; $("dfSalary").value = d ? d.salary : ""; $("dfPin").value = ""; $("dfActive").value = d && !d.active ? "No" : "Yes";
+  $("driverModal").classList.add("open");
+}
+async function saveDriverForm(){
+  const btn = $("dfSave"); btn.disabled = true;
+  try{ const j = await call({ action: "dvSaveDriver", driverId: dfEditing, name: v("dfName"), phone: v("dfPhone"), salary: val("dfSalary"), pin: v("dfPin"), active: $("dfActive").value });
+    closeM("driverModal"); toast(dfEditing ? "Driver saved ✓" : "Driver added: " + j.driverId); render(); }
+  catch(e){ alert("Not saved: " + e.message); }
+  btn.disabled = false;
+}
+async function saveRoute(i){
+  const r = dv.routes[i];
+  try{ await call({ action: "dvSaveRoute", route: r.route, tripType: r.tripType, incentive: val("ri" + i), active: $("ra" + i).value }); toast("Route saved ✓"); render(); }
+  catch(e){ alert("Not saved: " + e.message); }
+}
+async function addRoute(){
+  try{ await call({ action: "dvSaveRoute", route: v("rnR"), tripType: $("rnT").value, incentive: val("rnI"), active: "Yes" }); toast("Route added ✓"); render(); }
+  catch(e){ alert("Not saved: " + e.message); }
+}
+async function openStatement(id, month){
+  $("dstModal").classList.add("open"); $("dstBody").innerHTML = `<div class="loading">Loading…</div>`;
+  dstRef = "d" + Date.now() + Math.random().toString(36).slice(2, 7);
+  try{
+    const j = await call({ action: "dvStatement", driverId: id, month: month || "" }), t = j.totals, mo = j.month;
+    const er = j.entries.map(e => `<tr><td>${esc(fmtD(e.date))}</td><td>${esc(e.category)}<br><span style="color:var(--muted)">${esc(e.route && e.route !== e.category ? e.route : "")}${e.notes ? " · " + esc(e.notes) : ""}</span></td>
+      <td>${e.status === "Approved" ? money(e.approved) : money(e.requested)}${e.status === "Pending Approval" ? "<br><span style='color:var(--muted)'>asked</span>" : ""}</td><td style="color:${statusColor(e.status)}">${esc(e.status)}${e.adminNote ? "<br><span style='color:var(--muted)'>" + esc(e.adminNote) + "</span>" : ""}</td>
+      <td>${e.status === "Approved" ? `<button class="btn" style="padding:4px 8px; font-size:11px" onclick="reverseEntry('${esc(e.id)}','${esc(id)}','${esc(mo)}')">Reverse</button>` : ""}</td></tr>`).join("");
+    const pr = j.payments.map(p => `<tr><td>${esc(fmtD(p.date))}</td><td>${esc(p.mode)}</td><td>${money(p.amount)}</td><td>${esc(p.note)}</td></tr>`).join("");
+    $("dstBody").innerHTML = `<h2>${esc(j.driver.name)}</h2><div class="sub">${esc(j.driver.id)} · ${esc(j.driver.phone)} · salary ${money(j.driver.salary)}</div>
+      <label>MONTH</label><input class="mcin" type="month" value="${esc(mo)}" onchange="openStatement('${esc(id)}', this.value)">
+      <div class="two" style="margin:10px 0"><div class="stat"><b>${money(t.salary)}</b><span>Salary</span></div><div class="stat"><b>${money(t.incentives)}</b><span>Trip incentives</span></div>
+      <div class="stat"><b>${money(t.other)}</b><span>Other earnings</span></div><div class="stat"><b>${money(t.deductions)}</b><span>Deductions</span></div>
+      <div class="stat"><b>${money(t.payments)}</b><span>Paid this month</span></div><div class="stat"><b>${money(t.pending)}</b><span>Pending approval</span></div></div>
+      <div class="stat" style="margin-bottom:12px"><b style="color:var(--amber)">${money(j.balance)}</b><span>Payable balance (all months, approved only)</span></div>
+      <h2 style="font-size:18px">Add entry (approved immediately)</h2>
+      <div class="two"><div><label>CATEGORY</label><select id="sCat" onchange="if(this.value==='Salary') $('sAmt').value=${j.driver.salary}"><option>Salary</option><option>Bonus</option><option>Misc Earning</option><option>Deduction</option></select></div><div><label>AMOUNT (₹)</label><input id="sAmt" type="number" min="0" value="${j.driver.salary}"></div>
+      <div><label>DATE</label><input id="sDate" type="date" value="${mo}-01"></div><div><label>NOTE (required)</label><input id="sNote"></div></div>
+      <div class="mbtns"><button class="btn btn-amber" onclick="stmtAdd('${esc(id)}','${esc(mo)}')">Add entry</button></div>
+      <h2 style="font-size:18px; margin-top:14px">Record a payment</h2>
+      <div class="two"><div><label>AMOUNT PAID (₹)</label><input id="pAmt" type="number" min="0"></div><div><label>MODE</label><select id="pMode"><option>Cash</option><option>UPI</option><option>Bank transfer</option></select></div>
+      <div><label>DATE</label><input id="pDate" type="date" value="${new Date().toLocaleDateString("en-CA")}"></div><div><label>NOTE</label><input id="pNote"></div></div>
+      <div class="mbtns"><button class="btn btn-amber" onclick="stmtPay('${esc(id)}','${esc(mo)}')">Record payment</button><button class="btn" onclick="closeM('dstModal')">Close</button></div>
+      <h2 style="font-size:18px; margin-top:14px">Entries — ${esc(mo)}</h2>${er ? `<div style="overflow-x:auto"><table class="tx"><tr><th>DATE</th><th>ENTRY</th><th>AMOUNT</th><th>STATUS</th><th></th></tr>${er}</table></div>` : `<div class="empty">No entries this month.</div>`}
+      <h2 style="font-size:18px; margin-top:14px">Payments — ${esc(mo)}</h2>${pr ? `<table class="tx"><tr><th>DATE</th><th>MODE</th><th>AMOUNT</th><th>NOTE</th></tr>${pr}</table>` : `<div class="empty">No payments this month.</div>`}`;
+  }catch(e){ $("dstBody").innerHTML = `<div class="error">${esc(e.message)}</div><div class="mbtns"><button class="btn" onclick="closeM('dstModal')">Close</button></div>`; }
+}
+async function stmtAdd(id, mo){
+  if(val("sAmt") <= 0){ alert("Enter the amount."); return; } if(v("sNote").length < 3){ alert("Add a short note."); return; }
+  try{ await call({ action: "dvAddEntry", driverId: id, category: $("sCat").value, amount: val("sAmt"), date: v("sDate"), notes: v("sNote"), clientRef: dstRef }); toast("Entry added ✓"); openStatement(id, mo); }
+  catch(e){ alert("Not added: " + e.message); }
+}
+async function stmtPay(id, mo){
+  if(val("pAmt") <= 0){ alert("Enter the amount paid."); return; }
+  if(!confirm("Record a payment of " + money(val("pAmt")) + "?")) return;
+  try{ await call({ action: "dvPay", driverId: id, amount: val("pAmt"), mode: $("pMode").value, date: v("pDate"), note: v("pNote"), clientRef: dstRef }); toast("Payment recorded ✓"); openStatement(id, mo); }
+  catch(e){ alert("Not recorded: " + e.message); }
+}
+async function reverseEntry(entryId, id, mo){
+  const why = prompt("Reason for reversing this approved entry?"); if(!why) return;
+  try{ await call({ action: "dvReview", entryId, decision: "reject", note: why }); toast("Reversed"); openStatement(id, mo); }
+  catch(e){ alert("Not reversed: " + e.message); }
+}
+
+async function showDiag(){
+  const pre = document.getElementById("diagText"); pre.textContent = "Loading…";
+  document.getElementById("diagModal").classList.add("open");
+  try{
+    const d = await api({ action: "diag", key: PIN });
+    if(d.status !== "ok"){ pre.textContent = "Couldn't run the check: " + (d.status || "unknown"); return; }
+    const L = [];
+    L.push("Script version: " + d.version + "   Sheet: " + d.sheetName + "   Data rows: " + d.dataRows);
+    if(store.meta) L.push("Listed as bookings: " + store.meta.rowsListed + " of " + store.meta.rowsInSheet);
+    L.push("", "COLUMN HEADINGS FOUND:"); d.headers.forEach(h => L.push("  " + h));
+    L.push("", "WHERE EACH FIELD WAS FOUND:"); Object.keys(d.mapping).forEach(k => L.push("  " + k + " → column " + d.mapping[k]));
+    if(d.assumedByPosition && d.assumedByPosition.length) L.push("", "Matched by position (heading not recognised): " + d.assumedByPosition.join(", "));
+    L.push("", "FIRST ROWS:"); (d.sampleRows.length ? d.sampleRows : ["(no data rows)"]).forEach(r => L.push("  " + r));
+    pre.textContent = L.join("\n");
+  } catch(e){ pre.textContent = explain(e); }
+}
+function closeDiag(){ document.getElementById("diagModal").classList.remove("open"); }
+function copyDiag(){ const t = document.getElementById("diagText").textContent; if(navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast("Copied")); else window.prompt("Copy:", t); }
+document.getElementById("diagModal").addEventListener("click", ev => { if(ev.target.id === "diagModal") closeDiag(); });
+
+function sendBill(key){
+  const e = find(key); if(!e || !e.bookingId || e.billStatus !== "Generated"){ alert("Create the bill first (and refresh if this booking has no Booking ID)."); return; }
+  const link = SITE_URL + "/bill.html?id=" + encodeURIComponent(e.bookingId);
+  const msg = `Hi ${e.name || ""}, thank you for riding with mapocabs! 🚕\nYour ride ${e.bookingId} is complete (Bill ${e.invoiceNo}).\n\nDownload your bill here:\n${link}\n(Enter the mobile number you booked with to open it.)`;
+  window.open("https://wa.me/" + waNumber(e.phone) + "?text=" + encodeURIComponent(msg), "_blank", "noopener");
+}
+["addModal","doneModal","billModal","offerModal","walletModal","driverModal","dstModal"].forEach(id => $(id).addEventListener("click", ev => { if(ev.target.id === id) closeM(id); }));
+</script>
+</body>
+</html>
