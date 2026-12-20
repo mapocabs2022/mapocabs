@@ -1,0 +1,16 @@
+{
+  "name": "Mapo Captain",
+  "short_name": "Mapo Captain",
+  "description": "Mapocabs driver app: your trips and earnings",
+  "start_url": "./mapo-captain.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1C1B1A",
+  "theme_color": "#1C1B1A",
+  "icons": [
+    { "src": "mapo-captain-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "mapo-captain-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "mapo-captain-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
