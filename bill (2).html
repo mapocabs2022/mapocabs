@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<!--
+  mapocabs customer bill page.  Opened from the WhatsApp link: bill.html?id=<Booking ID>
+  The customer enters the mobile number used for the booking. Shows ONLY the customer bill (never your trip costs or profit).
+  Works for new itemised bills (toll, parking, extra km / hours, other charges, discount, extra pickup points) and for older single-amount bills.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>mapocabs — Your bill</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Work+Sans:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{ --asphalt:#1C1B1A; --soft:#2A2825; --amber:#FFD23F; --paper:#F7F4EE; --muted:#8A8377; --line:rgba(247,244,238,0.14); --ink:#1C1B1A; --rule:#E4DFD3; }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--asphalt); color:var(--paper); font-family:'Work Sans',sans-serif; min-height:100vh;}
+  h1,h2{font-family:'Barlow Condensed',sans-serif; text-transform:uppercase; letter-spacing:.02em; font-weight:700;}
+  .wrap{max-width:640px; margin:0 auto; padding:18px 16px 40px;}
+  .card{background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:12px;}
+  label.l{display:block; font-family:'Space Mono'; font-size:10.5px; letter-spacing:.12em; color:var(--muted); margin:12px 0 5px;}
+  input{width:100%; background:var(--asphalt); border:1px solid var(--line); color:var(--paper); padding:13px; border-radius:8px; font-family:'Work Sans'; font-size:16px; min-height:48px; outline:none;}
+  input:focus{border-color:var(--amber);}
+  .btn{width:100%; border:none; border-radius:8px; padding:15px; font-family:'Barlow Condensed'; font-weight:700; font-size:18px; letter-spacing:.04em; cursor:pointer; background:var(--amber); color:var(--asphalt);}
+  .btn:disabled{opacity:.6;} .btn.ghost{background:transparent; color:var(--paper); border:1px solid var(--line);}
+  .sub{color:var(--muted); font-size:13px;} .err{color:#f0a898; font-family:'Space Mono'; font-size:12.5px; margin-top:10px; min-height:16px;} .hide{display:none;}
+  /* the bill itself: light paper so it prints and screenshots well */
+  .bill{background:var(--paper); color:var(--ink); border-radius:12px; padding:22px 20px;}
+  .bh{display:flex; justify-content:space-between; gap:12px; align-items:flex-start; border-bottom:2px solid var(--ink); padding-bottom:12px;}
+  .brand{font-family:'Barlow Condensed'; font-weight:700; font-size:30px; text-transform:uppercase; line-height:1;} .brand span{background:var(--amber); padding:0 6px; border-radius:4px;}
+  .meta{text-align:right; font-size:12.5px; line-height:1.55;} .meta b{font-family:'Space Mono'; font-size:13px;}
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:12px 16px; margin:16px 0;}
+  .grid div{font-size:14px; line-height:1.45;} .grid small{display:block; font-family:'Space Mono'; font-size:9.5px; letter-spacing:.12em; color:#7d7668; text-transform:uppercase; margin-bottom:2px;} .full{grid-column:1/-1;}
+  table{width:100%; border-collapse:collapse; margin-top:4px;} td{padding:9px 0; border-bottom:1px solid var(--rule); font-size:14.5px; vertical-align:top;} td.a{text-align:right; font-family:'Space Mono'; white-space:nowrap; padding-left:12px;} td .d{display:block; font-size:12px; color:#7d7668; margin-top:2px;}
+  tr.neg td.a{color:#1F5F4A;}
+  .tot{display:flex; justify-content:space-between; align-items:baseline; background:var(--ink); color:var(--paper); border-radius:10px; padding:14px 16px; margin-top:14px;} .tot b{font-family:'Barlow Condensed'; font-size:34px; color:var(--amber);}
+  .note{font-size:13px; margin-top:12px; line-height:1.5; color:#4a463e;} .thanks{text-align:center; font-size:13px; margin-top:16px; color:#4a463e;}
+  .acts{display:grid; gap:10px; margin-top:12px;}
+  @media print{ body{background:#fff;} .noprint{display:none !important;} .wrap{padding:0;} .bill{border-radius:0; padding:0;} .tot{-webkit-print-color-adjust:exact; print-color-adjust:exact;} .brand span{-webkit-print-color-adjust:exact; print-color-adjust:exact;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="gate" class="card noprint" style="margin-top:8vh">
+    <h1 style="font-size:28px">Your <span style="color:var(--amber)">mapocabs</span> bill</h1>
+    <p class="sub" style="margin-top:4px">Enter the mobile number you booked with to open your bill.</p>
+    <label class="l">BOOKING ID</label><input id="bid" autocomplete="off" placeholder="MAPO-…" style="text-transform:uppercase">
+    <label class="l">MOBILE NUMBER</label><input id="ph" type="tel" inputmode="numeric" autocomplete="tel" placeholder="10-digit mobile">
+    <div class="err" id="err"></div>
+    <button class="btn" id="go" onclick="openBill()" style="margin-top:8px">VIEW BILL</button>
+  </div>
+  <div id="out" class="hide"></div>
+</div>
+<script>
+const WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwnp-IN9hm5Pqz9xyT3xbye1dK9aJefzlC4FJafbn-Ka_laI3mX-3jS4enqFMrS3L5BiA/exec";
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const day = s => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(s || "")); if(!m) return ""; const d = new Date(m[1] + "T00:00:00"); return isNaN(d) ? "" : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); };
+const tm = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ""); if(!m) return ""; let h = +m[1]; const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return h + ":" + m[2] + " " + ap; };
+function jsonp(params){
+  return new Promise((resolve, reject) => {
+    const cb = "mc_cb_" + Date.now() + "_" + Math.floor(Math.random() * 1e6), s = document.createElement("script");
+    const finish = () => { clearTimeout(timer); delete window[cb]; s.remove(); };
+    const timer = setTimeout(() => { finish(); reject(new Error("timeout")); }, 12000);
+    window[cb] = d => { finish(); resolve(d); };
+    s.onerror = () => { finish(); reject(new Error("blocked")); };
+    s.src = WEBHOOK_URL + "?" + new URLSearchParams(Object.assign({}, params, { callback: cb })).toString();
+    document.head.appendChild(s);
+  });
+}
+async function api(params){
+  try{ const res = await fetch(WEBHOOK_URL + "?" + new URLSearchParams(params).toString()); return JSON.parse(await res.text()); }
+  catch(e){ return await jsonp(params); }
+}
+function lines(b){
+  const d = b.details, L = [];
+  if(d){
+    if(d.fare) L.push(["Trip fare", d.fare, ""]);
+    if(d.extraKmAmt > 0) L.push(["Extra kilometres", d.extraKmAmt, `${d.extraKm} km extra × ${money(d.kmRate)}` + (d.pkgKm ? ` (package ${d.pkgKm} km, ran ${d.actualKm} km)` : "")]);
+    if(d.extraHrAmt > 0) L.push(["Extra hours", d.extraHrAmt, `${d.extraHrs} h extra × ${money(d.hrRate)}` + (d.pkgHrs ? ` (package ${d.pkgHrs} h, used ${d.actualHrs} h)` : "")]);
+    if(d.toll) L.push(["Toll", d.toll, ""]);
+    if(d.parking) L.push(["Parking", d.parking, ""]);
+    if(d.da) L.push(["Driver allowance / night halt", d.da, ""]);
+    (d.other || []).forEach(o => L.push([o.label || "Other charges", o.amt, ""]));
+    if(d.discount) L.push(["Discount", -d.discount, ""]);
+  } else {
+    if(b.finalFare) L.push(["Trip fare", b.finalFare, ""]);
+    if(b.toll) L.push(["Toll", b.toll, ""]);
+    if(b.parking) L.push(["Parking", b.parking, ""]);
+    if(b.driverAllowance) L.push(["Driver allowance", b.driverAllowance, ""]);
+    if(b.extraCharges) L.push(["Extra charges", b.extraCharges, ""]);
+    const sum = L.reduce((a, x) => a + x[1], 0);
+    if(!L.length || Math.abs(sum - b.total) > 0.5) return [["Trip fare", b.total, ""]];       // old single-amount bill: show the one amount
+  }
+  return L;
+}
+function render(b){
+  const route = [b.pickupCity, b.drop].filter(Boolean).join(" → ") || b.trip || "", multi = (+b.days || 0) > 1;
+  const when = b.travelDate ? day(b.travelDate) + (b.travelTime ? ", " + tm(b.travelTime) : "") : "";
+  const stops = b.pickupPoints || [], rows = lines(b), notes = b.details && b.details.notes;
+  $("out").innerHTML = `<div class="bill" id="bill">
+    <div class="bh"><div><div class="brand"><span>mapo</span>cabs</div><div class="sub" style="color:#7d7668; margin-top:4px; font-size:12px">Customer bill</div></div>
+      <div class="meta">Invoice <b>${esc(b.invoiceNo)}</b><br>Date ${esc(day(b.completedAt) || "")}<br>Booking <b>${esc(b.bookingId)}</b></div></div>
+    <div class="grid">
+      <div><small>Billed to</small>${esc(b.name)}<br>${esc(b.phone)}</div>
+      <div><small>Trip type</small>${esc(b.tripType || "—")}${multi ? " · " + esc(b.days) + " days" : ""}</div>
+      <div class="full"><small>Route</small>${esc(route || "—")}</div>
+      ${b.pickupAddress ? `<div class="full"><small>Pickup address</small>${esc(b.pickupAddress)}</div>` : ""}
+      ${stops.length ? `<div class="full"><small>Extra pickup points</small>${stops.map((x, i) => (i + 1) + ". " + esc(x)).join("<br>")}</div>` : ""}
+      ${when ? `<div><small>${multi ? "Starts" : "Travel"}</small>${esc(when)}</div>` : ""}
+      ${b.returnDate ? `<div><small>${multi ? "Last day" : "Return"}</small>${esc(day(b.returnDate))}</div>` : ""}
+      ${b.car ? `<div><small>Car</small>${esc(b.car)}</div>` : ""}
+      ${b.paymentMode ? `<div><small>Payment</small>${esc(b.paymentMode)}</div>` : ""}
+    </div>
+    <table>${rows.map(r => `<tr class="${r[1] < 0 ? "neg" : ""}"><td>${esc(r[0])}${r[2] ? `<span class="d">${esc(r[2])}</span>` : ""}</td><td class="a">${r[1] < 0 ? "− " + money(-r[1]) : money(r[1])}</td></tr>`).join("")}</table>
+    <div class="tot"><span style="font-family:'Space Mono'; font-size:11px; letter-spacing:.12em">TOTAL</span><b>${money(b.total)}</b></div>
+    ${notes ? `<div class="note">Note: ${esc(notes)}</div>` : ""}
+    <div class="thanks">Thank you for riding with mapocabs 🚕 · mapocabs.com</div>
+  </div>
+  <div class="acts noprint"><button class="btn" onclick="window.print()">DOWNLOAD / PRINT (SAVE AS PDF)</button><button class="btn ghost" onclick="location.reload()">Close</button></div>`;
+  $("gate").classList.add("hide"); $("out").classList.remove("hide");
+}
+async function openBill(){
+  const id = $("bid").value.trim().toUpperCase(), ph = $("ph").value.replace(/\D/g, "");
+  if(!id){ $("err").textContent = "Enter your Booking ID."; return; }
+  if(ph.length < 10){ $("err").textContent = "Enter the 10-digit mobile number you booked with."; return; }
+  $("go").disabled = true; $("err").textContent = "";
+  try{
+    const j = await api({ action: "bill", id, phone: ph.slice(-10) });
+    if(j.status === "ok") render(j.bill);
+    else if(j.status === "pending") $("err").textContent = "Your bill isn't ready yet. Please check again a little later.";
+    else $("err").textContent = "We couldn't find a bill for that Booking ID and mobile number. Please check both.";
+  }catch(e){ $("err").textContent = "Can't reach mapocabs. Check your internet and try again."; }
+  $("go").disabled = false;
+}
+(function(){
+  const id = new URLSearchParams(location.search).get("id"); if(id) $("bid").value = id;
+  $("ph").addEventListener("keydown", e => { if(e.key === "Enter") openBill(); });
+  $(id ? "ph" : "bid").focus();
+})();
+</script>
+</body>
+</html>
