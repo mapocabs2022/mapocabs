@@ -1,5 +1,5 @@
 /* Paste the /exec link of the NEW Quotes script between the quotes. */
-window.MAPO_QUOTES_URL = "";
+window.MAPO_QUOTES_URL = "https://script.google.com/macros/s/AKfycbxvCzZpkLAtJ5o_UfMYfuF7Y0kRMNtYlwcUiQKmZnumVGBPjw4eGLjdvkybXBPLRQid/exec";";
 /* Printed on quotations and bills */
 window.MAPO_BUSINESS = {
   tagline: "Choice of professionals", area: "Vapi / Daman / Silvassa",
