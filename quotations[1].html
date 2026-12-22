@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>mapocabs — Quotations</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{--asphalt:#1C1B1A;--soft:#2A2825;--amber:#FFD23F;--paper:#F7F4EE;--muted:#9a9387;--line:rgba(247,244,238,.14);}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:var(--asphalt);color:var(--paper);font-family:'Work Sans',sans-serif;padding:20px 14px 80px;}
+  .wrap{max-width:900px;margin:0 auto;}
+  h1,h2{font-family:'Barlow Condensed',sans-serif;text-transform:uppercase;} h2{font-size:20px;margin:18px 0 8px;}
+  .top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;}
+  .card{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px;}
+  .btn{background:transparent;border:1px solid var(--line);color:var(--paper);border-radius:6px;padding:9px 14px;font:600 13px 'Work Sans';cursor:pointer;text-decoration:none;display:inline-block;}
+  .btn.amber{background:var(--amber);color:var(--asphalt);border-color:var(--amber);} .btn:disabled{opacity:.5;}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;}
+  label{display:block;font-size:10.5px;letter-spacing:.06em;color:var(--muted);margin:8px 0 4px;text-transform:uppercase;}
+  input,select,textarea{width:100%;background:var(--asphalt);border:1px solid var(--line);color:var(--paper);border-radius:6px;padding:10px;font:14px 'Work Sans';}
+  input[type=checkbox]{width:auto;}
+  .line{display:grid;grid-template-columns:2.4fr 1.2fr .7fr 1fr 40px;gap:6px;margin-bottom:6px;}
+  @media(max-width:600px){.line{grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line);padding-bottom:8px;}}
+  .muted{color:var(--muted);font-size:12.5px;}
+  .badge{font-size:11px;border:1px solid currentColor;border-radius:20px;padding:2px 9px;}
+  .Draft{color:var(--muted);} .Sent{color:var(--amber);} .Accepted{color:#58b894;} .Rejected{color:#f0a898;}
+  .hide{display:none;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="gate" class="card" style="max-width:360px;margin:12vh auto">
+    <h1>Quotations</h1>
+    <label>PIN</label><input id="pin" type="password">
+    <div class="row" style="margin-top:12px"><button class="btn amber" id="unlock">Unlock</button></div>
+    <div class="muted" id="gateErr" style="margin-top:10px"></div>
+  </div>
+
+  <div id="app" class="hide">
+    <div class="top"><h1>Quotations &amp; company bills</h1>
+      <div class="row"><a class="btn" href="bookings.html">← Bookings</a><button class="btn" id="refresh">↻ Refresh</button></div></div>
+
+    <div id="home">
+      <div class="card"><h2 style="margin-top:0">New quotation</h2><div class="muted" style="margin-bottom:8px">Pick a ready model, then fill in the customer and the rates.</div><div class="row" id="models"></div></div>
+      <div class="card"><div class="grid">
+        <input id="q" type="search" placeholder="Search company, person, mobile, email, number">
+        <select id="fStatus"><option value="">All statuses</option><option>Draft</option><option>Sent</option><option>Accepted</option><option>Rejected</option></select>
+        <select id="fCat"></select></div></div>
+      <div id="list"></div>
+    </div>
+
+    <div id="editor" class="hide"></div>
+  </div>
+</div>
+
+<script src="jspdf.min.js"></script>
+<script src="mapo-config.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const inr = n => "Rs. " + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const today = () => new Date().toLocaleDateString("en-CA");
+const fmtD = s => { const d = new Date(s + "T00:00:00"); return isNaN(d) ? (s || "") : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); };
+const ten = p => String(p || "").replace(/\D/g, "").slice(-10);
+const B = window.MAPO_BUSINESS;
+const UNITS = ["per month", "per day", "per trip", "per km", "per hour", "per night", "fixed"];
+const TOLL = "Toll, parking and state taxes are extra at actuals.";
+
+const L = (desc, unit) => ({ desc, unit, qty: 1, rate: "" });
+const DEFAULT_TEMPLATES = [
+  { name: "Monthly Cab", title: "Monthly cab service", lines: [L("Sedan - monthly package", "per month")], showTotal: true,
+    terms: "Billing is monthly.\nPackage km and hours are as stated above; extra usage is charged at the rates shown.\n" + TOLL },
+  { name: "Personal", title: "Personal trip", lines: [L("Sedan", "per trip"), L("Ertiga / XL", "per trip")], showTotal: false,
+    terms: TOLL + "\nBooking is confirmed once you accept this quotation." },
+  { name: "Corporate", title: "Corporate cab service", lines: [L("Sedan - 8 hours / 80 km", "per day"), L("Ertiga / XL - 8 hours / 80 km", "per day"), L("Airport transfer (one way)", "per trip")], showTotal: false,
+    terms: "Billing is as per duty slips.\n" + TOLL },
+  { name: "Event", title: "Event transport", lines: [L("Sedan", "per day"), L("Ertiga / XL", "per day"), L("Traveller (20 seater)", "per day")], showTotal: true,
+    terms: TOLL + "\nVehicles are subject to availability on the event dates." },
+  { name: "Multi-day", title: "Multi-day tour", lines: [L("Sedan with driver", "per day"), L("Driver night allowance", "per night")], showTotal: true,
+    terms: "Minimum km per day applies as stated above.\n" + TOLL }
+];
+
+let PIN = "", quotes = [], templates = DEFAULT_TEMPLATES, cur = null;
+const api = body => window.mapoQuoteApi(Object.assign({ key: PIN }, body));
+
+async function load(){
+  const j = await api({ action: "load" });
+  quotes = j.quotes; templates = j.templates && j.templates.length ? j.templates : DEFAULT_TEMPLATES;
+  drawHome();
+}
+async function unlock(){
+  PIN = $("pin").value.trim(); $("gateErr").textContent = "Checking…";
+  try{ await load(); try{ sessionStorage.setItem("mc_qpin", PIN); }catch(e){} $("gate").classList.add("hide"); $("app").classList.remove("hide"); }
+  catch(e){ $("gateErr").textContent = e.message; }
+}
+$("unlock").onclick = unlock;
+$("pin").onkeydown = e => { if(e.key === "Enter") unlock(); };
+$("refresh").onclick = () => load().catch(e => alert(e.message));
+["q", "fStatus", "fCat"].forEach(i => $(i).oninput = drawList);
+(() => { let p = ""; try{ p = sessionStorage.getItem("mc_qpin") || sessionStorage.getItem("mc_pin") || ""; }catch(e){} if(p){ $("pin").value = p; unlock(); } })();
+
+/* ---------- home ---------- */
+function drawHome(){
+  $("models").innerHTML = templates.map((t, i) => `<button class="btn amber" onclick="startNew(${i})">+ ${esc(t.name)}</button>`).join("")
+    + `<button class="btn" onclick="addModel()">+ New model</button>`;
+  const cats = [...new Set(templates.map(t => t.name).concat(quotes.map(x => x.category)))];
+  const keep = $("fCat").value;
+  $("fCat").innerHTML = `<option value="">All categories</option>` + cats.map(c => `<option>${esc(c)}</option>`).join("");
+  $("fCat").value = keep;
+  drawList();
+}
+function drawList(){
+  const s = $("q").value.trim().toLowerCase(), st = $("fStatus").value, c = $("fCat").value;
+  const list = quotes.filter(x => (!st || x.status === st) && (!c || x.category === c) && (!s || [x.number, x.company, x.person, x.phone, x.email].join(" ").toLowerCase().includes(s))).reverse();
+  $("list").innerHTML = list.map(x => `<div class="card"><div class="row" style="justify-content:space-between">
+      <div><b>${esc(x.company || x.person)}</b> ${x.company && x.person ? `<span class="muted">· ${esc(x.person)}</span>` : ""}
+        <div class="muted">${esc(x.number)} · ${x.kind === "bill" ? "BILL" : "Quotation"} · ${esc(x.category)} · ${esc(fmtD(x.date))}${x.total ? " · " + inr(x.total) : ""}</div>
+        <div class="muted">${esc([x.phone, x.email].filter(Boolean).join(" · "))}</div>
+        <div class="muted">${(x.data.lines || []).map(l => esc(l.desc) + ": " + inr(l.rate) + " " + esc(l.unit)).join(" · ")}</div></div>
+      <span class="badge ${esc(x.status)}">${esc(x.status)}</span></div>
+    <div class="row" style="margin-top:10px">
+      <button class="btn" onclick="openRec('${esc(x.id)}')">Open / send</button>
+      ${x.kind !== "bill" ? `<button class="btn" onclick="revise('${esc(x.id)}')">Revise (new number)</button>
+      <button class="btn" onclick="mark('${esc(x.id)}','Accepted')">Accepted</button><button class="btn" onclick="mark('${esc(x.id)}','Rejected')">Rejected</button>
+      <button class="btn amber" onclick="makeBill('${esc(x.id)}')">Make bill</button>` : ""}
+      ${/^https:\/\//.test(x.pdfUrl) ? `<a class="btn" href="${esc(x.pdfUrl)}" target="_blank" rel="noopener">Sent PDF</a>` : ""}
+    </div></div>`).join("") || `<div class="card muted">Nothing here yet.</div>`;
+}
+async function mark(id, value){ try{ await api({ action: "status", id, value }); await load(); }catch(e){ alert(e.message); } }
+
+/* ---------- create / edit ---------- */
+const clone = o => JSON.parse(JSON.stringify(o));
+function startNew(i){
+  const t = templates[i];
+  cur = { kind: "quote", date: today(), category: t.name, company: "", person: "", phone: "", email: "", status: "Draft",
+    data: { title: t.title, lines: clone(t.lines), showTotal: !!t.showTotal, terms: t.terms, pkgKm: t.pkgKm || "", pkgHrs: t.pkgHrs || "", kmRate: t.kmRate || "", hrRate: t.hrRate || "", gst: t.gst || "", valid: t.valid || 15, note: "", toll: "", parking: "", discount: "", extraKm: "", extraHrs: "", period: "" } };
+  drawEditor();
+}
+function addModel(){
+  const name = (prompt("Name of the new model (for example: Wedding, School, Factory staff)") || "").trim();
+  if(!name) return;
+  templates = templates.concat([{ name, title: name, lines: [L("Sedan", "per trip")], showTotal: false, terms: TOLL }]);
+  startNew(templates.length - 1);
+}
+function rec(id){ return quotes.find(x => x.id === id); }
+function openRec(id){ cur = clone(rec(id)); drawEditor(); }
+function revise(id){ cur = clone(rec(id)); Object.assign(cur, { id: "", number: "", status: "Draft", date: today(), pdfUrl: "", sentAt: "" }); drawEditor(); }
+function makeBill(id){
+  const x = clone(rec(id));
+  Object.assign(x, { id: "", number: "", kind: "bill", status: "Draft", date: today(), pdfUrl: "", sentAt: "" });
+  x.data.showTotal = true; x.data.ref = rec(id).number; x.data.period = new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  x.data.terms = "Please quote the bill number with your payment.";
+  cur = x; drawEditor();
+}
+
+const locked = () => cur.id && cur.status !== "Draft";   // what was already sent stays as it was
+function field(label, key, type, inData){
+  const v = inData ? cur.data[key] : cur[key];
+  return `<div><label>${label}</label><input data-k="${key}" data-d="${inData ? 1 : ""}" type="${type || "text"}" value="${esc(v)}" ${type === "number" ? 'min="0" step="any"' : ""}></div>`;
+}
+function drawEditor(){
+  const bill = cur.kind === "bill", d = cur.data;
+  const names = [...new Set(quotes.map(x => x.company || x.person).filter(Boolean))];
+  $("home").classList.add("hide"); $("editor").classList.remove("hide");
+  $("editor").innerHTML = `
+  <div class="row" style="margin-bottom:10px"><button class="btn" id="back">← Back</button><b>${esc(cur.number || "New " + (bill ? "bill" : "quotation"))}</b> <span class="muted">${esc(cur.category)}${d.ref ? " · from " + esc(d.ref) : ""}</span></div>
+  ${locked() ? `<div class="card muted">This was already ${esc(cur.status.toLowerCase())}, so it can't be edited. You can send it again, or go back and use Revise.</div>` : ""}
+  <fieldset id="fs" style="border:0" ${locked() ? "disabled" : ""}>
+  <div class="card"><h2 style="margin-top:0">Customer</h2><div class="grid">
+    <div><label>Company name</label><input data-k="company" list="names" value="${esc(cur.company)}"><datalist id="names">${names.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>
+    ${field("Contact person", "person")}${field("WhatsApp number", "phone", "tel")}${field("Email", "email", "email")}${field("Date", "date", "date")}
+  </div></div>
+  <div class="card"><h2 style="margin-top:0">Rates</h2>${field("Heading", "title", "text", true)}
+    ${bill ? field("Billing period / trip dates", "period", "text", true) : ""}
+    <label>Description · unit · ${bill ? "quantity" : "qty"} · rate (₹)</label><div id="lines"></div>
+    <button type="button" class="btn" id="addLine">+ Add line</button>
+    <label><input type="checkbox" id="showTotal" ${d.showTotal ? "checked" : ""}> Add the lines into a total (leave off when the lines are vehicle choices)</label>
+    <div class="grid">${field("Km included", "pkgKm", "number", true)}${field("Hours included", "pkgHrs", "number", true)}${field("Extra km rate ₹", "kmRate", "number", true)}${field("Extra hour rate ₹", "hrRate", "number", true)}${field("GST % (blank = none)", "gst", "number", true)}
+    ${bill ? field("Extra km run", "extraKm", "number", true) + field("Extra hours used", "extraHrs", "number", true) + field("Toll ₹", "toll", "number", true) + field("Parking ₹", "parking", "number", true) + field("Discount ₹", "discount", "number", true)
+           : field("Valid for (days)", "valid", "number", true)}</div>
+    <label>Note to the customer</label><input data-k="note" data-d="1" value="${esc(d.note)}">
+    <label>Terms</label><textarea rows="4" data-k="terms" data-d="1">${esc(d.terms)}</textarea>
+  </div></fieldset>
+  <div class="card"><div id="totals" style="font:700 22px 'Barlow Condensed';margin-bottom:8px"></div>
+    <div class="row"><button class="btn amber" id="send">Save &amp; send (email + WhatsApp)</button><button class="btn" id="saveOnly">Save</button><button class="btn" id="preview">Download PDF</button>
+    ${bill || locked() ? "" : `<button class="btn" id="saveModel">Keep these as the “${esc(cur.category)}” model</button>`}</div>
+    <div id="result" style="margin-top:10px"></div></div>`;
+  drawLines();
+  $("back").onclick = back;
+  $("addLine").onclick = () => { d.lines.push(L("", "per trip")); drawLines(); totals(); };
+  $("showTotal").onchange = e => { d.showTotal = e.target.checked; totals(); };
+  $("fs").oninput = e => {
+    const el = e.target, k = el.dataset.k; if(!k) return;
+    (el.dataset.d ? d : cur)[k] = el.value;
+    if(k === "company") fillKnown(el.value);
+    totals();
+  };
+  $("send").onclick = send; $("saveOnly").onclick = () => save().then(ok => ok && alert("Saved " + cur.number));
+  $("preview").onclick = () => makePdf().save("mapocabs-" + (cur.number || "draft") + ".pdf");
+  if($("saveModel")) $("saveModel").onclick = saveModel;
+  totals(); window.scrollTo(0, 0);
+}
+// picking a known company fills its contact details and, on a fresh quotation, its last quoted rates
+function fillKnown(name){
+  const last = quotes.filter(x => (x.company || x.person).toLowerCase() === name.trim().toLowerCase() && x.kind !== "bill").pop();
+  if(!last) return;
+  ["person", "phone", "email"].forEach(k => { if(!cur[k]){ cur[k] = last[k]; document.querySelector(`[data-k="${k}"]`).value = last[k]; } });
+  if(!cur.id && cur.data.lines.every(l => !l.rate) && confirm("Use the rates from " + last.number + " (" + fmtD(last.date) + ")?")){
+    ["lines", "showTotal", "pkgKm", "pkgHrs", "kmRate", "hrRate", "gst"].forEach(k => cur.data[k] = clone(last.data[k] === undefined ? "" : last.data[k]));
+    cur.category = last.category; drawEditor();
+  }
+}
+function drawLines(){
+  $("lines").innerHTML = cur.data.lines.map((l, i) => `<div class="line" data-i="${i}">
+    <input data-f="desc" placeholder="Vehicle / service" value="${esc(l.desc)}"><select data-f="unit">${UNITS.map(u => `<option ${u === l.unit ? "selected" : ""}>${u}</option>`).join("")}</select>
+    <input data-f="qty" type="number" min="0" step="any" value="${esc(l.qty)}"><input data-f="rate" type="number" min="0" step="any" placeholder="Rate" value="${esc(l.rate)}"><button type="button" class="btn">✕</button></div>`).join("");
+  $("lines").oninput = e => { const f = e.target.dataset.f; if(f){ cur.data.lines[e.target.closest(".line").dataset.i][f] = e.target.value; totals(); } };
+  $("lines").onclick = e => { if(e.target.tagName === "BUTTON"){ cur.data.lines.splice(e.target.closest(".line").dataset.i, 1); drawLines(); totals(); } };
+}
+function calc(){
+  const d = cur.data, n = x => Math.max(0, parseFloat(x) || 0), r2 = x => Math.round(x * 100) / 100, extra = [];
+  if(cur.kind === "bill"){
+    if(n(d.extraKm)) extra.push(["Extra km: " + n(d.extraKm) + " x " + inr(d.kmRate), r2(n(d.extraKm) * n(d.kmRate))]);
+    if(n(d.extraHrs)) extra.push(["Extra hours: " + n(d.extraHrs) + " x " + inr(d.hrRate), r2(n(d.extraHrs) * n(d.hrRate))]);
+  }
+  const lines = d.lines.reduce((a, l) => a + n(l.qty) * n(l.rate), 0), ex = extra.reduce((a, x) => a + x[1], 0);
+  const disc = cur.kind === "bill" ? n(d.discount) : 0, taxable = Math.max(0, lines + ex - disc), gst = r2(taxable * n(d.gst) / 100);
+  const atCost = cur.kind === "bill" ? n(d.toll) + n(d.parking) : 0;          // toll and parking: passed on without GST
+  return { extra, disc, gst, total: d.showTotal ? r2(taxable + gst + atCost) : 0 };
+}
+function totals(){ const c = calc(); $("totals").textContent = cur.data.showTotal ? "Total: " + inr(c.total) : "Rates only (no total)"; }
+function back(){ cur = null; $("editor").classList.add("hide"); $("home").classList.remove("hide"); drawHome(); }
+
+function problems(){
+  if(!cur.company.trim() && !cur.person.trim()) return "Enter the company or contact name.";
+  if(!cur.data.lines.length || cur.data.lines.some(l => !l.desc.trim() || !(parseFloat(l.rate) > 0))) return "Every line needs a description and a rate.";
+  if(cur.phone && ten(cur.phone).length < 10) return "The WhatsApp number needs 10 digits.";
+  if(cur.email && !/^\S+@\S+\.\S+$/.test(cur.email.trim())) return "That email address doesn't look right.";
+  return "";
+}
+async function save(){
+  if(locked()) return true;
+  const p = problems(); if(p){ alert(p); return false; }
+  cur.total = calc().total; cur.email = cur.email.trim();
+  try{
+    const j = await api({ action: "save", quote: cur });
+    cur.id = j.quote.id; cur.number = j.quote.number;
+    const i = quotes.findIndex(x => x.id === cur.id);
+    if(i < 0) quotes.push(clone(cur)); else quotes[i] = clone(cur);
+    return true;
+  }catch(e){ alert("Not saved: " + e.message); return false; }
+}
+async function saveModel(){
+  const d = cur.data;
+  const t = { name: cur.category, title: d.title, lines: d.lines, showTotal: d.showTotal, terms: d.terms, pkgKm: d.pkgKm, pkgHrs: d.pkgHrs, kmRate: d.kmRate, hrRate: d.hrRate, gst: d.gst, valid: d.valid };
+  const next = clone(templates), i = next.findIndex(x => x.name === t.name);
+  if(i < 0) next.push(t); else next[i] = t;
+  try{ await api({ action: "saveTemplates", templates: next }); templates = next; alert("Model saved."); }catch(e){ alert(e.message); }
+}
+
+/* ---------- send ---------- */
+function message(url){
+  const bill = cur.kind === "bill";
+  return "Hello " + (cur.person || cur.company) + ",\n\nPlease find our " + (bill ? "bill " : "quotation ") + cur.number + " for " + (cur.data.title || cur.category) +
+    (bill && cur.data.period ? " (" + cur.data.period + ")" : "") + (url ? ":\n" + url : " attached.") + "\n\nThank you,\nmapocabs\n" + B.phone;
+}
+async function send(){
+  if(!cur.phone && !cur.email){ alert("Add a WhatsApp number or an email first."); return; }
+  const wa = cur.phone ? window.open("", "_blank") : null;     // opened now so the browser doesn't block it later
+  const btn = $("send"); btn.disabled = true; btn.textContent = "Sending…";
+  try{
+    if(!(await save())){ if(wa) wa.close(); }
+    else {
+      const pdf = makePdf().output("datauristring").split(",")[1];
+      const j = await api({ action: "send", id: cur.id, pdf, email: cur.email, subject: "mapocabs " + (cur.kind === "bill" ? "bill " : "quotation ") + cur.number, message: message("") });
+      const link = cur.phone ? "https://wa.me/91" + ten(cur.phone) + "?text=" + encodeURIComponent(message(j.url)) : "";
+      if(wa){ wa.opener = null; wa.location.href = link; }
+      $("result").innerHTML = (cur.email ? (j.emailed ? "✓ Emailed to " + esc(cur.email) : "Email NOT sent: " + esc(j.mailError)) + "<br>" : "")
+        + (link ? `WhatsApp: press send in the chat. <a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Open WhatsApp again</a>` : "");
+      await load();
+      cur = clone(rec(cur.id));
+    }
+  }catch(e){ if(wa) wa.close(); alert("Not sent: " + e.message); }
+  btn.disabled = false; btn.textContent = "Save & send (email + WhatsApp)";
+}
+
+/* ---------- PDF ---------- */
+function makePdf(){
+  const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: "mm", format: "a4" });
+  const d = cur.data, c = calc(), bill = cur.kind === "bill", X = 14, R = 196;
+  const INK = [22,21,19], AMBER = [245,166,35], MUTED = [107,100,89];
+  const clean = s => String(s == null ? "" : s).replace(/₹/g, "Rs.").replace(/→/g, "to").replace(/⇄/g, "-");  // built-in PDF font has no such symbols
+  let y = 0;
+  const text = (s, x, size, bold, color, opt) => { doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(...(color || INK)); doc.text(s, x, y, opt); };
+  const room = h => { if(y + h > 274){ doc.addPage(); y = 20; } };
+  const para = (s, size, color) => { doc.setFontSize(size); doc.splitTextToSize(clean(s), R - X).forEach(l => { room(5); text(l, X, size, false, color); y += size * .48; }); };
+
+  doc.setFillColor(...INK); doc.rect(0, 0, 210, 34, "F");
+  y = 18; text("mapo", X, 24, true, [255,255,255]); const w = doc.getTextWidth("mapo"); text("cabs", X + w, 24, true, AMBER);
+  y = 25; text(B.tagline + "  |  " + B.area, X, 8.5, false, [185,176,162]);
+  y = 20; text(bill ? "BILL" : "QUOTATION", R, 18, true, AMBER, { align: "right" });
+  y = 45; text((bill ? "Bill no. " : "Quotation no. ") + (cur.number || "DRAFT"), X, 10, true); text("Date: " + fmtD(cur.date), R, 10, false, INK, { align: "right" }); y += 6;
+  if(bill && d.period){ text(clean("Period: " + d.period), X, 9.5, false, MUTED); y += 5; }
+  if(bill && d.ref){ text("As per quotation " + d.ref, X, 9.5, false, MUTED); y += 5; }
+  if(!bill && d.valid){ text("Valid for " + d.valid + " days from the date above", X, 9.5, false, MUTED); y += 5; }
+  y += 4; text(bill ? "BILLED TO" : "PREPARED FOR", X, 8, true, AMBER); y += 5.5;
+  [cur.company, cur.person, cur.phone, cur.email].filter(Boolean).forEach((s, i) => { text(clean(s), X, i ? 9.5 : 12, !i, i ? MUTED : INK); y += 5; });
+  y += 5; para(d.title || cur.category, 13); y += 3;
+
+  const head = () => { doc.setFillColor(255,243,204); doc.rect(X, y - 5, R - X, 7.5, "F"); text("DESCRIPTION", X + 2, 8, true); if(d.showTotal){ text("QTY", 116, 8, true, INK, { align: "right" }); } text("RATE", 158, 8, true, INK, { align: "right" }); if(d.showTotal) text("AMOUNT", R - 2, 8, true, INK, { align: "right" }); y += 8; };
+  head();
+  d.lines.forEach(l => {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5);
+    const desc = doc.splitTextToSize(clean(l.desc), d.showTotal ? 84 : 100);
+    room(desc.length * 5 + 4);
+    text(desc, X + 2, 9.5);
+    if(d.showTotal) text(String(l.qty), 116, 9.5, false, INK, { align: "right" });
+    text(inr(l.rate) + (l.unit === "fixed" ? "" : " " + l.unit.replace("per ", "/ ")), 158, 9.5, false, INK, { align: "right" });
+    if(d.showTotal) text(inr((parseFloat(l.qty) || 0) * (parseFloat(l.rate) || 0)), R - 2, 9.5, true, INK, { align: "right" });
+    y += desc.length * 4.6 + 1; doc.setDrawColor(228,220,203); doc.line(X, y - 2, R, y - 2); y += 4;
+  });
+  const sum = (label, amount) => { room(7); text(clean(label), X + 2, 9.5, false, MUTED); text(amount, R - 2, 9.5, false, INK, { align: "right" }); y += 6; };
+  if(d.showTotal){
+    c.extra.forEach(x => sum(x[0], inr(x[1])));
+    if(c.disc) sum("Discount", "- " + inr(c.disc));
+    if(c.gst) sum("GST " + d.gst + "%", inr(c.gst));
+    if(bill && +d.toll) sum("Toll", inr(d.toll));
+    if(bill && +d.parking) sum("Parking", inr(d.parking));
+    room(16); doc.setFillColor(255,243,204); doc.setDrawColor(...AMBER); doc.roundedRect(X, y - 2, R - X, 11, 1.5, 1.5, "FD");
+    y += 5; text(bill ? "TOTAL PAYABLE" : "TOTAL", X + 4, 12, true); text(inr(c.total), R - 4, 12, true, INK, { align: "right" }); y += 12;
+  }
+  const facts = [];
+  if(+d.pkgKm) facts.push("Km included: " + d.pkgKm);
+  if(+d.pkgHrs) facts.push("Hours included: " + d.pkgHrs);
+  if(+d.kmRate) facts.push("Extra km: " + inr(d.kmRate) + " per km");
+  if(+d.hrRate) facts.push("Extra hour: " + inr(d.hrRate) + " per hour");
+  if(!d.showTotal && +d.gst) facts.push("GST " + d.gst + "% extra");
+  if(facts.length){ y += 2; para(facts.join("   |   "), 9.5); }
+  if(d.note){ y += 3; para(d.note, 10); }
+  if(d.terms){ y += 5; room(12); text("TERMS", X, 8, true, AMBER); y += 5; para(d.terms, 9, MUTED); }
+  if(B.gstin){ y += 3; para("GSTIN: " + B.gstin, 9, MUTED); }
+
+  for(let p = 1; p <= doc.internal.getNumberOfPages(); p++){
+    doc.setPage(p); doc.setFillColor(...INK); doc.rect(0, 281, 210, 16, "F");
+    y = 290; text(B.phone, X, 9, true, [255,210,63]); text(B.email, 60, 9, false, [185,176,162]); text(B.website, R, 9, false, [185,176,162], { align: "right" });
+  }
+  return doc;
+}
+</script>
+</body>
+</html>
